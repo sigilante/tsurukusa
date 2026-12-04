@@ -70,6 +70,97 @@ The IVM has no runtime type test, so a value whose shape is chosen at run time c
 tag: `( tag payload )`, dispatched by the n-way `ivm:branch`. Recursive words declare their
 stack effects. Other words have their effects inferred.
 
+## L0: the kernel
+
+*Settled 2026-12-04 (Neal): the compiler emits `ivm:` nets directly, with no Vine source, no
+`vi:` nets and no reliance on Vine's optimizer. The language grows outward from L0, the
+smallest Forth in which its own compiler can be written.*
+
+### Primitives (15)
+
+| Group | Word | Effect | Emitted (`a`, `b` are input wires, `c`, `d` outputs) |
+|---|---|---|---|
+| Stack | `DUP` | `( a -- a a )` | `a = ivm:y(c d)` |
+| | `DROP` | `( a -- )` | `a = ivm:eraser` |
+| | `SWAP` | `( a b -- b a )` | nothing: the compile-time stack is permuted |
+| | `OVER` | `( a b -- a b a )` | `a = ivm:y(c d)` |
+| | `ROT` | `( a b c -- b c a )` | nothing |
+| Arithmetic | `+ - *` | `( a b -- c )` | `a = ivm:ext:merge[vi:n32:add](b c)` (`sub`, `mul`) |
+| | `/MOD` | `( a b -- rem quot )` | `a` and `b` duplicated, then `vi:n32:rem` and `vi:n32:div` |
+| | `= <` | `( a b -- flag )` | `vi:n32:eq`, `vi:n32:lt`; the flag is 1 or 0 |
+| Data | `PAIR` | `( a b -- p )` | `p = ivm:x(a b)` |
+| | `UNPAIR` | `( p -- a b )` | `p = ivm:x(a b)`: the same equation, used the other way |
+| I/O | `KEY` | `( -- c )` | `io = ivm:ext:split[root:io:read_char](c io')`; 2³²−1 at end of input |
+| | `EMIT` | `( c -- )` | `io = ivm:ext:merge[root:io:print_char](c io')` |
+
+A merge's principal port takes its first operand, so `a b -` is a − b (checked in S1).
+
+### Syntax the compiler recognizes (7)
+
+- `: NAME ( a b -- c ) … ;` defines a word. The effect comment is **required**: the compiler
+  counts the names on each side, and from then on it only checks effects, never infers them.
+  Recursion is therefore free.
+- `IF … ELSE … THEN`, and `IF … THEN`. Any nonzero flag is true. Both arms must leave the
+  same depth.
+- `." text"` expands to one `EMIT` per character.
+- `\` starts a comment that runs to the end of the line.
+- Number literals are decimal and become `ivm:n32#k`.
+- The program is the word `MAIN ( -- )`.
+
+Everything else is defined in L0, in a prelude: `NIP TUCK 2DUP 0= -ROT`, lists, strings and
+association lists.
+
+### Values
+
+- **N32 numbers.**
+- **Pairs** of `ivm:x`. They are copyable: `DUP` copies them lazily (S0).
+- **`IO`.** It is passed implicitly into and out of every word. Each word costs one more
+  wire, and in exchange the order of effects is the order of the program.
+
+A list cell is always `(tag . (head . tail))`, and nil is `(0 . (0 . 0))`. So list words have
+fixed effects, though lists vary in length.
+
+### The calling convention
+
+A *bundle* of n stack items and `IO` is `io` when n = 0. When n > 0 it is
+`ivm:x(io REST)`, where REST is `s1` when n = 1 and `ivm:x(s1 REST′)` otherwise. `s1` is the
+top of the stack. Both sides know n from the effect, so a bundle needs no terminator.
+
+A word `( ins -- outs )` is the net
+
+    :t::wI { ^ = ivm:x(IN OUT) … }
+
+where IN bundles the inputs and the incoming `IO`, and OUT bundles the outputs and the
+outgoing `IO`. A call is `ivm:graft[:t::wI] = ivm:x(IN OUT)`, as in S1. The entry point is
+
+    iv:main { ^ = ivm:x(io0 io1)  ivm:graft[:t::main] = ivm:x(io0 io1) }
+
+### IF without buffering: continuations
+
+Hedera nets are separate top-level blocks, and each arm of an `IF` must be a net of its own.
+The compiler emits as it reads, so it splits a word into *fragments* in continuation-passing
+style. Every fragment has the shape `^ = ivm:x(IN OUT)`, where IN bundles the compile-time
+stack at the fragment's start, and OUT is the bundle the whole word must deliver.
+
+- **At `IF`,** with flag `f` on top of a stack R of known depth, the compiler allocates three
+  names: the THEN arm `T`, the ELSE arm `E`, and the continuation `K`. It closes the current
+  fragment with
+
+      f = ivm:ext:merge[vi:n32:ne](ivm:n32#0 i)
+      i = ivm:ext:merge[ivm:branch](ivm:branch[E, T] ivm:x(bundle(R) OUT))
+
+  Index 0 is the ELSE arm, as Vine emits.
+- **The THEN arm** is compiled as a fragment that ends at `ELSE` with
+  `ivm:graft[K] = ivm:x(bundle(R′) OUT)`.
+- **The ELSE arm** is compiled the same way and ends at `THEN`. Both arms must reach the same
+  depth R′.
+- **`K` continues** the word. It ends however the enclosing fragment would have ended: at `;`
+  it wires its stack into OUT, and inside an outer arm it grafts the outer continuation.
+
+Nested `IF`s nest naturally. The output is written strictly in order and nothing is held in
+memory. The compiler threads only a counter for fresh names, the dictionary, and a stack of
+pending fragment endings. Vine's own output has this shape (`main#4`, `main#5`).
+
 ## Bootstrapping without Python
 
 The question from 2026-12-04: what would it take for this Forth to bootstrap itself onto the
@@ -131,7 +222,9 @@ compile (Wheeler), which is the stronger form of trust.
 | S2 | Read `ivy/src/engine.rs` to see whether Vine's optimizer can evaluate the interpreter applied to constant source (Poet's long shot) | It does not handle extrinsics or branches | **passed**, 2026-12-04 |
 | S3 | A Hedera interpreter written by hand: read `2 3 + .` from stdin, with an `ivm:list` stack and n-way dispatch, and print `5` | More than about 300 lines, or misery | 1–2 days |
 | S4 | Wire mode on S3: the same interpreter prints a `.iv` for `2 3 + .`, which `ivm` runs to print `5` | The output does not run | 1 day |
-| S5 | Choose the seed; write `tsk.fs` up to the fixpoint | — | open |
+| S5a | The seed: compiles exactly L0 to `ivm:` Hedera. Golden tests: `SQ`, `FIB`, `.`, `cat`, nested `IF`, string equality on lists | A golden test fails | days |
+| S5b | `tsk.fs`, the compiler in L0 (about 300 lines) | — | days |
+| S5c | Fixpoint: seed → `tsk1.iv`; `tsk1` on `tsk.fs` → `tsk2.iv`; `tsk2` on `tsk.fs` → `tsk3.iv`; require `tsk2.iv` = `tsk3.iv` byte for byte | They differ | — |
 
 S1 comes first because it tests the claim that makes the project worth doing.
 
