@@ -37,7 +37,7 @@ the bootstrap fixpoint.
 every test, and `boot/tsk.iv` compiles `tsk.fs` back to itself. That shows consistency, not
 derivation: one author wrote both to the same algorithm.
 
-## Rung 1: one evaluator, two domains (the hand-written cogen)
+## Rung 1: one evaluator, two domains (the hand-written cogen) — done, 2026-12-04
 
 `tsk.fs` becomes a parser and one evaluator, `EVAL`, which walks a word's body and calls a
 *domain* at the three points where interpreting and compiling differ:
@@ -79,6 +79,54 @@ The second test is the differential check, interpreter against compiler. It is t
 oracle that rung 0 lacked.
 
 Cost: days.
+
+### Rung 1: results (branch `rung1`)
+
+`tsk.fs` (about 460 lines of L0) parses the source into bodies, then runs one `EVAL`.
+`EVAL` takes the next item and, according to a mode, calls the number domain or the wire
+domain at each primitive, `IF` and call. The walk is shared; what differs is whether a
+primitive computes or writes its equation, whether an `IF` takes one arm or compiles both and
+the continuation, and whether a call runs the body or writes a graft. Net names are in
+`tsk:`, and a lowering table of eleven words is the only code that spells IVM agents or host
+extrinsics. The seed was changed to `tsk:` names to match.
+
+What `tests/boot.sh` checks, and all of it holds:
+
+- **Fixpoint.** The seed compiles `tsk.fs` to `boot/tsk.iv`, and `boot/tsk.iv` compiles
+  `tsk.fs` back to itself byte for byte.
+- **Agreement with the seed.** On every test program, compiler mode writes exactly the
+  seed's output.
+- **Interpreter against compiler.** On every test program, interpreter mode prints exactly
+  what the compiled program prints. This is the trust oracle that rung 0 lacked.
+
+Two further checks, run by hand:
+
+- The interpreter, running the compiler (`tsk.fs`) on `fib.fs`, writes the seed's output
+  (740M interactions, 10.8 s).
+- The interpreter, running the compiler on the compiler's own source, writes `boot/tsk.iv`
+  byte for byte. That is about 126 billion interactions in 30.5 minutes at 69M a second,
+  with a 16 MB heap. So the interpreted compiler, too, sits at the fixpoint.
+
+Self-compilation by `boot/tsk.iv` costs 79.8M interactions and 1.2 s (`ivm run -d`), with
+depth 14.3M and breadth 5. That is 2.5× less than rung 0's 196M.
+
+Getting there took three fixes, all one mistake: `DUP` copies a structure in full and at
+once.
+
+- **Bodies kept only in the list of definitions.** At first, dictionary entries carried the
+  parsed bodies. Every lookup copied the dictionary, so it copied every body in the program
+  (13.4 billion interactions).
+- **Getters that copy one field.** They copy the field they read, not the whole record.
+- **`NIL?` tests the tag.** As `DUP SPLIT NIP 0=`, it copied the whole remaining list, so
+  every list walk was quadratic. This was the one that mattered: 2.1 billion became 79.8
+  million. Rung 0 paid it too, in its dictionary scans.
+
+The interpreter has the same kind of fix: a call copies only the callee's body, not all of
+`defs`.
+
+What rung 1 is and is not. The compiler is still written by hand, but it is now the
+interpreter with a different value domain, and the two are checked against each other.
+That is the hand-written cogen. No specializer derived anything; that is rung 2.
 
 ## Rung 2: a specializer for L0, written in L0 (the first projection, mechanical)
 
