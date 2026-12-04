@@ -82,7 +82,7 @@ pub fn main(&io: &IO) {
 }
 
 fn word_net(id: N32) -> String {
-  ":t::w{id}"
+  "tsk:w{id}"
 }
 
 fn wire(&fresh: &N32) -> String {

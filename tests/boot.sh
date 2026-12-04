@@ -3,7 +3,9 @@
 # The bootstrap, checked:
 #   1. the seed compiles tsk.fs to tsk1.iv, and tsk1.iv equals the committed boot/tsk.iv;
 #   2. boot/tsk.iv compiles tsk.fs to itself, byte for byte (the fixpoint);
-#   3. on every test program the seed accepts, boot/tsk.iv writes exactly the seed's output.
+#   3. on every test program the seed accepts, boot/tsk.iv writes exactly the seed's output;
+#   4. on every such program, boot/tsk.iv in interpreter mode (source, RUN, input) prints what
+#      the compiled program prints: the interpreter against the compiler.
 set -u
 VINE=${VINE:-vine}
 IVM=${IVM:-ivm}
@@ -21,5 +23,9 @@ for t in tests/*.fs; do
   "$VINE" run seed/tsk0.vi --no-stats < "$t" > "$tmp/$n.seed.iv"
   "$IVM" run --no-stats boot/tsk.iv < "$t" > "$tmp/$n.tsk.iv"
   if cmp -s "$tmp/$n.seed.iv" "$tmp/$n.tsk.iv"; then echo "ok   $n: tsk = seed"; else echo "FAIL $n: tsk differs from seed"; fail=1; fi
+  in=/dev/null; [ -f "tests/$n.in" ] && in="tests/$n.in"
+  "$IVM" run --no-stats "$tmp/$n.tsk.iv" < "$in" > "$tmp/$n.compiled.out"
+  (cat "$t"; echo RUN; cat "$in") | "$IVM" run --no-stats boot/tsk.iv > "$tmp/$n.interp.out"
+  if cmp -s "$tmp/$n.compiled.out" "$tmp/$n.interp.out"; then echo "ok   $n: interpreted = compiled"; else echo "FAIL $n: interpreted differs from compiled"; fail=1; fi
 done
 exit $fail
