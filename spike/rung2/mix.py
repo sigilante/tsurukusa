@@ -35,6 +35,10 @@ Policy:
   copied; keys compare numbers by value, ignoring the tag. Numbers from the program
   (literals, and whatever static code computed outside dynamic IFs, such as a parser's
   output) differ only as 'S' against 'S', so the interpreted program's text stays static.
+  That argument assumes the interpreter walks its program representation without computing
+  on it under dynamic control, as tsk.fs and toyi.fs do. An interpreter that indexes its
+  program with a program counter incremented inside a dynamic IF would have the counter
+  generalized and its dispatch left in the residual (the Witchhunter's pc.fs).
 - Structure that grows is not generalized. If one word has more than GROWTH (1000) nested
   unfoldings under dynamic control, mix stops with "static data grows in structure". (A
   homeomorphic-embedding test was tried first: as a trigger for refusal rather than for
@@ -46,11 +50,18 @@ Policy:
 - The residual stack is tracked as a list of slots. Operands are brought to the top just
   before use: by SWAP/ROT (free in a net) or, from deeper than the third slot, by a roll
   built from PAIR/UNPAIR (one annihilation per level). A slot still referenced elsewhere is
-  copied (DUP/OVER) rather than moved; a slot no longer referenced is dropped.
+  copied (DUP/OVER, or a pick through PAIR/UNPAIR) rather than moved; a slot no longer
+  referenced is dropped. Operands already in order on top stay put; two or three are fetched
+  in the cheapest order and then reordered by SWAP/ROT; a first operand copied from depth 2
+  is moved up and copied there (ROT DUP).
+
+Each new memo key restarts the run from scratch, so time grows roughly quadratically with
+the number of residual words (the Witchhunter measured 24 s for 10 independent recursive
+words, 184 s for 20). A static /MOD by zero is left to run time, as the direct compile does.
 
 Refusals (exit 1 with a message): "static data grows in structure"; "unfolding too deep"
 (20000 nested unfoldings: also plain non-terminating static recursion); "no fixpoint" (100
-passes); "a residual word reads static input"; "the arms of a dynamic IF read different
+completed passes with output shapes still changing; restarts are not counted); "a residual word reads static input"; "the arms of a dynamic IF read different
 amounts of static input".
 """
 import sys
@@ -173,12 +184,16 @@ VSK = ('V',)
 
 
 def leaves(v, out):
-    """The dynamic leaves of v, in canonical order (left to right)."""
+    """The dynamic leaves of v, in canonical order: right to left, so that a list cell
+    (1 . (head . tail)) lays out its tail first and its head on top. The interpreter's
+    object stack, a list with its top first, then keeps its order on the residual stack.
+    (Left to right put the object stack upside down, and every access to its top needed a
+    roll: the Witchhunter's four.fs.) Every traversal that lays out slots uses this order."""
     if v[0] == 'V':
         out.append(v[1])
     elif v[0] == 'P':
-        leaves(v[1], out)
         leaves(v[2], out)
+        leaves(v[1], out)
     return out
 
 
@@ -260,8 +275,8 @@ def call_reqs(v, g, out):
     if g[0] == 'V':
         out.append(('lit', v[1]) if v[0] in NUM else ('var', v[1]) if v[0] == 'V' else ('build', v))
     elif g[0] == 'P':
-        call_reqs(v[1], g[1], out)
         call_reqs(v[2], g[2], out)
+        call_reqs(v[1], g[1], out)
     return out
 
 
@@ -303,7 +318,27 @@ def pick(d):
         return ['DUP']
     if d == 1:
         return ['OVER']
-    return roll(d) + ['DUP'] + unroll(d + 1)
+    # PAIR the top two, so the slot is one shallower; copy it; put the pair back under it.
+    return ['PAIR'] + pick(d - 1) + ['SWAP', 'UNPAIR', 'ROT']
+
+
+def reorder(n, perm):
+    """Free shuffles (SWAP, ROT) turning the top n slots, holding items perm[0..n-1] bottom
+    first, into items 0..n-1 bottom first. n <= 3."""
+    start, goal = tuple(perm), tuple(range(n))
+    ops = {'SWAP': lambda t: t[:-2] + (t[-1], t[-2]),
+           'ROT': lambda t: (t[1], t[2], t[0]) if len(t) == 3 else None}
+    seen, frontier = {start: []}, [start]
+    while frontier and goal not in seen:
+        nxt = []
+        for t in frontier:
+            for name, f in ops.items():
+                u = f(t)
+                if u is not None and u not in seen:
+                    seen[u] = seen[t] + [name]
+                    nxt.append(u)
+        frontier = nxt
+    return seen[goal]
 
 
 class State:
@@ -352,6 +387,28 @@ class State:
         for r in reqs:
             flatten(r)
         remaining = self.refs(list(flat) + list(keep))
+        # Operands already in order, right above every slot that stays, are left where they
+        # are: only the rest are moved, by rolls, on top of them. (Without this, a word with
+        # four or more live dynamic values paid PAIR/UNPAIR rolls on every call: the
+        # Witchhunter's four.fs, 531 interactions against 305 compiled directly.)
+        rem = dict(remaining)
+        moves = []
+        for r in reqs:
+            if r[0] == 'var':
+                rem[r[1]] -= 1
+                moves.append(rem[r[1]] == 0)
+            else:
+                moves.append(False)
+        moved = {r[1] for r, m in zip(reqs, moves) if m}
+        stay = [x for x in self.res if x not in moved]
+        fixed = 0
+        if self.res[:len(stay)] == stay:
+            above = self.res[len(stay):]
+            while (fixed < len(reqs) and fixed < len(above) and moves[fixed]
+                   and above[fixed] == reqs[fixed][1]):
+                fixed += 1
+        for r in reqs[:fixed]:
+            remaining[r[1]] -= 1
         placed = 0
 
         def one(r):
@@ -366,7 +423,13 @@ class State:
                 i = max(k for k in range(region) if self.res[k] == v)
                 d = len(self.res) - 1 - i
                 remaining[v] -= 1
-                if remaining[v] > 0:
+                if remaining[v] > 0 and d >= 2 and placed == 0:
+                    # Nothing placed yet: move the slot up (free for depth 2) and copy it
+                    # there, as `ROT DUP`, rather than copy it from below with PAIR/UNPAIR.
+                    self.emit(*roll(d), 'DUP')
+                    self.res.append(self.res.pop(i))
+                    self.res.append(v)
+                elif remaining[v] > 0:
                     self.emit(*pick(d))
                     self.res.append(v)
                 else:
@@ -388,9 +451,45 @@ class State:
                 self.emit('PAIR')
                 self.res.pop()
                 placed -= 1
-        for r in reqs:
-            one(r)
-        return placed
+        # Two or three plain operands may be cheaper to fetch in another order (a copy from
+        # depth 0 or 1 is a DUP or OVER; deeper ones pay PAIR/UNPAIR): fetch them in the
+        # cheapest order, then reorder them with SWAP and ROT, which cost nothing in nets.
+        # The direct order wins ties. (counter.fs's `OVER OVER SWAP <`: fetched in the
+        # order `<` wants, the second copy came from depth 2.)
+        seg = reqs[fixed:]
+        perm = tuple(range(len(seg)))
+        if 2 <= len(seg) <= 3 and all(r[0] in ('var', 'lit') for r in seg):
+            def cost(order):
+                res, rem, c, k = list(self.res), dict(remaining), 0, 0
+                for j in order:
+                    r = seg[j]
+                    if r[0] == 'lit':
+                        res.append(None)
+                    else:
+                        i = max(x for x in range(len(res) - k) if res[x] == r[1])
+                        d = len(res) - 1 - i
+                        rem[r[1]] -= 1
+                        if rem[r[1]] > 0 and d >= 2 and k == 0:
+                            c += roll(d).count('PAIR') + 1
+                            res.append(res.pop(i))
+                            res.append(r[1])
+                        elif rem[r[1]] > 0:
+                            c += sum(t in ('PAIR', 'DUP', 'OVER') for t in pick(d))
+                            res.append(r[1])
+                        else:
+                            c += roll(d).count('PAIR')
+                            res.append(res.pop(i))
+                    k += 1
+                return c
+            perm = min(itertools.permutations(range(len(seg))), key=cost)
+        for j in perm:
+            one(seg[j])
+        if list(perm) != sorted(perm):
+            n = len(seg)
+            self.emit(*reorder(n, perm))
+            top = self.res[-n:]
+            self.res[-n:] = [top[perm.index(j)] for j in range(n)]
+        return fixed + placed
 
     def consume(self, n):
         del self.res[len(self.res) - n:]
@@ -476,8 +575,8 @@ class Mix:
             if sk[0] in NUM:
                 return
             if sk[0] == 'P' and v[0] == 'P':
-                go(v[1], sk[1])
                 go(v[2], sk[2])
+                go(v[1], sk[1])
                 return
             reqs.append(req_of(v))
         for v, sk in zip(outs, shape):
@@ -545,7 +644,8 @@ class Mix:
             if sk[0] in NUM:
                 return sk
             if sk[0] == 'P':
-                return ('P', inst(sk[1]), inst(sk[2]))
+                r = inst(sk[2])
+                return ('P', inst(sk[1]), r)
             return ('V', next(it))
         outv = [inst(sk) for sk in shape]
         k = len(st.code)
@@ -578,7 +678,7 @@ class Mix:
         elif p in ('+', '-', '*', '=', '<', '/MOD'):
             y = a.pop()
             x = a.pop()
-            if x[0] in NUM and y[0] in NUM:
+            if x[0] in NUM and y[0] in NUM and not (p == '/MOD' and y[1] == 0):
                 u, v = x[1], y[1]
                 if p == '/MOD':
                     t = 'C' if self.dyn else 'S'
@@ -614,7 +714,7 @@ class Mix:
         cands = [g for g in self.memo if g[0] == key[0] and g[2] == key[2]
                  and len(g[1]) == len(key[1])
                  and all(matches(a, b) for a, b in zip(g[1], key[1]))]
-        return cands[0] if cands else None
+        return min(cands, key=repr) if cands else None   # deterministic
 
     def call(self, name, st):
         w = self.words[name]
@@ -671,7 +771,8 @@ class Mix:
         if sk[0] in NUM:
             return sk
         if sk[0] == 'P':
-            return ('P', self.inst_out(sk[1], st), self.inst_out(sk[2], st))
+            r = self.inst_out(sk[2], st)
+            return ('P', self.inst_out(sk[1], st), r)
         v = next(self.fresh)
         st.res.append(v)
         return ('V', v)
@@ -684,7 +785,9 @@ class Mix:
         self.root = root
         self.name_of(root)
         self.memo.add(root)
-        for it in range(100):
+        passes = 0          # completed passes; restarts (each adds a memo key) are not counted
+        restarts = 0
+        while passes < 100:
             self.changed = False
             self.saw_bottom = False
             self.defs = {}
@@ -692,7 +795,7 @@ class Mix:
             try:
                 done = set()
                 while True:
-                    todo = [k for k in self.wanted if k not in done]
+                    todo = sorted((k for k in self.wanted if k not in done), key=self.name_of)
                     if not todo:
                         break
                     for k in todo:
@@ -702,10 +805,13 @@ class Mix:
                         except Bottom:
                             self.saw_bottom = True
             except Restart:
+                restarts += 1
                 continue
+            passes += 1
             if not self.changed and not self.saw_bottom:
-                return root, it
-        raise SystemExit('no fixpoint')
+                self.restarts = restarts
+                return root, passes - 1
+        raise SystemExit('no fixpoint after 100 passes (output shapes still changing)')
 
 
 def render(mix, root):
@@ -731,7 +837,8 @@ def main():
         print(f'DEFER {name} ( {eff} )')
     for line in render(mix, root):
         print(line)
-    print(f'\\ mix: {iters + 1} passes, {len(mix.memo)} memo keys, {mix.generalized} generalizations', file=sys.stderr)
+    print(f'\\ mix: {iters + 1} passes, {mix.restarts} restarts, {len(mix.memo)} memo keys, '
+          f'{mix.generalized} generalizations', file=sys.stderr)
 
 
 if __name__ == '__main__':

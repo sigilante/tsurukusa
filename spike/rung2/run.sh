@@ -12,7 +12,11 @@
 #  3. tests: tests/*.fs (not err_*) through mix(tsk.fs, source + RUN), against NAME.out, with
 #            NAME.in as the program's input. tests/fib.fs is skipped: its control is all
 #            static, so mix would run FIB(20) at specialization time (minutes, in Python).
-# A case in REFUSE must instead be refused by mix with the given message.
+#  4. progs: whole programs from the review (progs/README.md) through mix(tsk.fs, source),
+#            on each line of NAME.in (else of progs/default.in) as input, against the
+#            direct compile.
+# In parts 1, 2 and 4 a residual that costs more interactions than the direct compile is a
+# FAIL too. A case in REFUSE must instead be refused by mix with the given message.
 # Outputs go to out/. Needs IVM (default: ivm on PATH) and python3.
 set -u
 cd "$(dirname "$0")"
@@ -24,18 +28,30 @@ CASES="fib evenodd sumsq rotover counter counters twins keys grows"
 mkdir -p out
 fail=0
 # run NET INPUT TAG: prints "OUTPUT TOTAL"; OUTPUT has newlines removed
-run() { out=$(printf "$2" | "$IVM" run -d "$1" 2> "$1.$3.stats" | tr '\n' '/'); echo "$out $(awk '/Total/ {print $2}' "$1.$3.stats")"; }
+# Each run is cut off after LIMIT seconds (default 300): its output is then "timeout".
+LIMIT=${LIMIT:-300}
+run() { out=$(printf "$2" | timeout $LIMIT "$IVM" run -d "$1" 2> "$1.$3.stats" | tr '\n' '/')
+        grep -q Total "$1.$3.stats" && echo "$out $(awk '/Total/ {print $2}' "$1.$3.stats")" || echo "timeout"; }
 compile() { "$IVM" run --no-stats "$T" < "$1" > "$1.iv"; ! grep -q '^//' "$1.iv"; }
 nof() { echo "${1% *}"; }    # the output part of "OUTPUT TOTAL"
 nval() { case $1 in counter|counters|twins|grows) echo 7;; keys) echo 20;; *) echo 20;; esac; }
-check() { # name, expected output, then "label value" pairs
-  name=$1; want=$2; shift 2; line=$(printf '%-9s' "$name"); ok=1
+tot() { echo "${1##* }" | tr -d '_'; }    # the Total part of "OUTPUT TOTAL"
+check() { # name, expected output, then "label value" pairs; the first is the direct compile,
+          # and a pair labelled "residual" must not cost more than it
+  name=$1; want=$2; shift 2; line=$(printf '%-9s' "$name"); ok=1; base=""; why=""
   while [ $# -gt 0 ]; do
     line="$line | $1: $2"
-    case $2 in "n/a"*) ;; "refused"*) ok=0;; *) [ "$(nof "$2")" = "$want" ] || ok=0;; esac
+    case $2 in
+      "n/a"*) ;;
+      "refused"*) ok=0;;
+      timeout) ok=0; why="timeout";;
+      *) [ "$(nof "$2")" = "$want" ] || { ok=0; why="output"; }
+         [ -z "$base" ] && base=$(tot "$2")
+         if [ "$1" = residual ] && [ -n "$base" ] && [ "$(tot "$2")" -gt "$base" ] 2>/dev/null; then ok=0; why="cost"; fi;;
+    esac
     shift 2
   done
-  [ $ok = 1 ] && echo "ok   $line" || { echo "FAIL $line"; fail=1; }
+  [ $ok = 1 ] && echo "ok   $line" || { echo "FAIL ($why) $line"; fail=1; }
 }
 mixrun() { # program static-input-or-empty entry ndyn out.fs: 0 ok, 1 refused (message in out.fs.err)
   if [ -n "$2" ]; then python3 mix.py "$1" "$3" "$4" "$2" > "$5" 2> "$5.err"; else python3 mix.py "$1" "$3" "$4" > "$5" 2> "$5.err"; fi
@@ -87,5 +103,22 @@ for t in ../../tests/*.fs; do
     compile out/t-$n-resid.fs && r=$(run out/t-$n-resid.fs.iv "$in" r) || r="compile error"
   else r="refused: $(tail -1 out/t-$n-resid.fs.err)"; fi
   check $n "$(tr '\n' '/' < ../../tests/$n.out)" residual "$r"
+done
+
+echo "== 4. progs from the review: direct | mix(tsk.fs, source), per input"
+for p in progs/*.fs; do
+  n=$(basename $p .fs)
+  command cp -f $p out/p-$n.fs
+  compile out/p-$n.fs || { echo "FAIL $n: tsk rejects it"; fail=1; continue; }
+  { cat $p; echo; echo RUN; } > out/p-$n-static.txt
+  if mixrun ../../tsk.fs out/p-$n-static.txt MAIN 0 out/p-$n-resid.fs; then
+    sed -i.bak 's/MAIN-0/MAIN/g' out/p-$n-resid.fs
+    compile out/p-$n-resid.fs || { echo "FAIL $n: residual rejected"; fail=1; continue; }
+  else echo "FAIL $n: refused: $(tail -1 out/p-$n-resid.fs.err)"; fail=1; continue; fi
+  if [ -f progs/$n.in ]; then ins=progs/$n.in; else ins=progs/default.in; fi
+  while IFS= read -r i; do
+    d=$(run out/p-$n.fs.iv "$i\n" d); r=$(run out/p-$n-resid.fs.iv "$i\n" r)
+    check "$n<$i" "$(nof "$d")" direct "$d" residual "$r"
+  done < $ins
 done
 exit $fail

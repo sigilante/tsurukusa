@@ -217,3 +217,9 @@ Self-compilation now costs 120.9M interactions; the interpreted self-compilation
 rerun on it. The rung-1 figures above are stage 1's. `spike/rung2/run.sh` now checks outputs
 and fails on a mismatch; the fib residual is 350,376 interactions (the 350,378 above included
 a wrapper call in the harness). `mix` refuses static data that grows in structure.
+Status, 2026-12-05 (self-interpretation rerun): on branch `rung2`'s `tsk.fs` (the slicing
+`N-CALL`), the interpreter running the compiler on the compiler's own source writes
+`boot/tsk.iv` byte for byte: the fixpoint holds through the interpreter. 435.9 billion
+interactions in 124 minutes (`ivm run -d`), heap 2.8 MB; stage 1's same run took 206.5
+billion. The slicing costs the interpreter about 2.1× here, against 1.19× on `fib.fs`
+(83.0M against 69.8M interactions). Where the extra cost goes has not yet been measured.

@@ -1,0 +1,4 @@
+: READ ( n -- n ) KEY DUP 48 < IF DROP ELSE 48 - SWAP 10 * + READ THEN ;
+: . ( n -- ) DUP 10 < IF 48 + EMIT ELSE 10 /MOD . 48 + EMIT THEN ;
+: L ( n i -- ) DUP 5 = IF DROP DROP ELSE OVER 3 < IF DUP 48 + EMIT ELSE 88 EMIT THEN 1 + L THEN ;
+: MAIN ( -- ) 0 READ 0 L 10 EMIT ;

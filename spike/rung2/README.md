@@ -11,6 +11,37 @@ specialization time. That is the first Futamura projection. On the cases below, 
 residual prints what the program prints and costs no more interactions than the program
 compiled directly.
 
+## What `mix` is
+
+A specializer. Given a program `p` and part of its input `s`, it writes a program `p_s`
+with `p_s(d) = p(s, d)` for every remaining input `d`: whatever `p` would compute from `s`
+alone is done once, now, and only the work that needs `d` is left. If `p` is an interpreter
+and `s` a source program, `p_s` is that program compiled, though nobody wrote a compiler.
+That is the first Futamura projection; the second and third apply `mix` to itself
+(`mix(mix, interpreter)` is a compiler, `mix(mix, mix)` a compiler generator: rungs 3 and 4).
+
+`mix` runs the program on values that are known now (static numbers), unknown until run time
+(dynamic: slots on the residual stack), or pairs of either. Four rules:
+
+1. **Compute what is known.** `2 3 +` becomes `5`; an IF on a known flag takes one arm. When
+   the interpreter asks what kind of item it holds, the answer is known, so its dispatch
+   disappears.
+2. **Emit what is not.** An operation on a dynamic value is written to the residual; an IF on
+   a dynamic flag becomes a residual IF, with both arms specialized.
+3. **Unfold calls, unless they repeat.** A call is followed into its callee. Meeting the same
+   word in the same known state again, inside itself, is recursion: that state becomes a
+   residual word. For FIB, the interpreter evaluating FIB's body with one unknown number on
+   its stack reaches exactly that state at the recursive call, and the residual word is FIB.
+4. **Generalize what keeps growing.** A known counter in a loop that ends on run-time data
+   never repeats a state, so it is made dynamic, and then it does (see "Generalization").
+
+Two things make this work on `tsk.fs`. **Partly known pairs:** the interpreter holds the
+interpreted program's stack as a list whose length is known (L0's effects fix it) and whose
+contents are not; split pair by pair, each element becomes a slot of the residual's own
+stack, and the interpreter's list handling vanishes. **Telling program from data:** only
+numbers computed inside a dynamic IF may be generalized; the parser runs before any, so the
+interpreted program's text stays known and the dispatch on it stays removed.
+
 ## Checking it
 
 `IVM=... ./run.sh` (outputs in `out/`, gitignored) runs three parts, compares outputs, prints
@@ -90,11 +121,14 @@ interactions (350,330) and depth (247): Jones-optimal on this example. A run of 
 `tsk.fs` takes 1-5 s and 35-110 MB on these cases; the Gnome saw up to 45 s and 400 MB on
 programs whose static loops run long (timed on a loaded machine; not confirmed).
 
-The Gnome also ran about 35 further programs through part 2's route and found no wrong
-output: `PAIR`/`UNPAIR` on partly dynamic data, `."` in dynamic arms and called words, arms
-leaving different statics, nested dynamic IFs, 3 outputs, 20 inputs, `DEFER`, deep and
-non-tail recursion, three-way same-shape mutual recursion, `KEY` past end of input. Its
-programs are not in this repository.
+**Part 4, the review's programs** (`progs/`, indexed in `progs/README.md`): 39 whole
+programs that the Gnome and the Witchhunter wrote, among them `PAIR`/`UNPAIR` on partly
+dynamic data, `."` in dynamic arms and called words, arms leaving different statics, nested
+dynamic IFs, 3 outputs, 20 inputs, `DEFER`, deep and non-tail recursion, three-way
+same-shape mutual recursion and `KEY` past end of input. On 151 runs (each program on each
+of its inputs) the residual prints what the direct compile prints, and costs the same (24
+runs) or less (127). The Witchhunter's `four.fs`, four live values through a loop, costs
+305 both ways, and its residual is the source token for token.
 
 ## How `mix.py` works
 
@@ -111,11 +145,14 @@ Online and polyvariant. The module docstring is the reference; in short:
   to dynamic values). Code size therefore doubles with each dynamic IF that follows another
   in one word body: the Angel measured 1.7 KB of residual for 6 such IFs in a row and 106 KB
   for 12.
-- **The residual stack is tracked slot by slot.** An operand is brought to the top when it
-  is used: by `SWAP`/`ROT`, which cost nothing in a net, or, from below the third slot, by a
-  roll built from `PAIR`/`UNPAIR` (one annihilation per level). For fib no roll was needed;
-  `counters` needs one (`ROT ROT PAIR SWAP ROT ROT UNPAIR` in its residual) and is still
-  cheaper than the direct compile.
+- **The residual stack is tracked slot by slot.** Operands already in order on top are left
+  where they are. The rest are brought up by `SWAP`/`ROT`, which cost nothing in a net, or,
+  from below the third slot, by a roll built from `PAIR`/`UNPAIR` (one annihilation per
+  level); a value still wanted afterwards is copied (`DUP`, `OVER`, or a deeper pick). Two
+  or three operands are fetched in whichever order is cheapest and then reordered for free,
+  and a first operand that is copied from depth 2 is moved up and copied there (`ROT DUP`).
+  For fib no roll is needed; `counters` copies once from depth 2 (`PAIR OVER SWAP UNPAIR
+  ROT`) and is still cheaper than the direct compile.
 - **Static input:** with a file argument, `KEY` returns its characters at specialization
   time, and is residual once they are used up.
 
@@ -192,6 +229,17 @@ survive), common subexpressions, anything needing two dynamic values to be equal
 - Residual words that would read static input are refused, as are dynamic arms that read
   different amounts of it.
 - Nothing in CI runs `run.sh`.
+- Restarts are not cheap: each new memo key restarts the run from scratch, so time grows
+  roughly quadratically with the number of residual words. Ten independent recursive words took 24 s of `mix` and twenty took 184 s (the
+  Witchhunter's `witch-many10`, and the same with twenty, not kept). Restarts do not count toward the limit of 100 passes, which bounds
+  only the output-shape fixpoint.
+- Generalization assumes a list-walking interpreter: a number is made dynamic only if it
+  was computed under a dynamic `IF` and the same word is reached again with the same shape.
+  An interpreter that keeps a program counter as a number, and jumps by arithmetic on it,
+  would have its program counter generalized. `progs/witch-pc.fs` is such an interpreter,
+  run as the subject's program: its residual is correct and cheaper than the direct
+  compile, but its program counter stays a run-time value, so its own interpretation is
+  not removed.
 
 ## History
 
@@ -225,3 +273,12 @@ here; `grows.fs`, which did not terminate, now refused; refusals inside the work
 were silent, now printed with exit 1; and residuals 1-2 interactions costlier than direct on
 `KEY`-heavy programs, which was `run.sh`'s wrapper `MAIN` calling `MAIN-0` (one graft and
 one annihilation), now removed by renaming `MAIN-0` to `MAIN`.
+
+The Witchhunter then found that four live values cost 531 interactions against 305 (needless
+rolls, and leaves flattened in the wrong order), fixed by leaving in-order operands in place
+and flattening leaves right to left; that a static `/MOD` by zero crashed `mix`, now left
+residual; that `run.sh` checked outputs but not cost, now a FAIL in parts 1, 2 and 4; and
+that the review's programs were not kept, now `progs/`. Rerunning the check after those
+fixes, `counter` through the toy cost 166 against 158, and one review program never ended
+(it reads two numbers and was given one); operands are now fetched in the cheapest order,
+each `ivm` run has a time limit, and inputs are read one per line.
