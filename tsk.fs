@@ -330,7 +330,22 @@ DEFER EVAL ( S mode -- S )
     IF DROP DROP TL4@ -ROT SWAP CONS SWAP ELSE NIP ROT LOOK ROT ROT CONS SWAP THEN
   THEN ;
 : N-LOOK ( N id -- N body ) SWAP UNPAIR ROT SWAP UNPAIR -ROT LOOK -ROT SWAP PAIR ROT SWAP PAIR SWAP ;
-: N-CALL ( N id -- N ) N-LOOK SWAP N-DRAIN -ROT SWAP N-SETI 0 EVAL SWAP N-SETI ;
+\ The same lookup for the callee's input count.
+: LOOK-INS ( id d -- d ins )
+  NIL? IF NIP 0
+  ELSE UNCONS ROT ROT T1@ ROT 2DUP =
+    IF DROP DROP T2@ -ROT SWAP CONS SWAP ELSE NIP ROT LOOK-INS ROT ROT CONS SWAP THEN
+  THEN ;
+: N-INS ( N id -- N ins ) SWAP UNPAIR ROT SWAP UNPAIR -ROT LOOK-INS -ROT SWAP PAIR ROT SWAP PAIR SWAP ;
+\ The first n items of a list, and the rest; and a list put back on a rest.
+: SPLITN ( l n -- rest front ) DUP 0= IF DROP NIL ELSE 1 - SWAP UNCONS ROT SPLITN ROT SWAP CONS THEN ;
+: APPEND ( front rest -- l ) SWAP NIL? IF DROP ELSE UNCONS ROT APPEND CONS THEN ;
+: N-SPLIT ( N n -- N rest ) SWAP UNPAIR -ROT SWAP SPLITN ROT PAIR SWAP ;
+: N-JOIN ( N rest -- N ) SWAP UNPAIR -ROT SWAP APPEND SWAP PAIR ;
+: N-RUN ( N id -- N ) N-LOOK SWAP N-DRAIN -ROT SWAP N-SETI 0 EVAL SWAP N-SETI ;
+\ The callee gets only the items its effect takes, so the stack it sees has the same depth
+\ at every call: a specializer then meets the same state at every recursion (rung 2).
+: N-CALL ( N id -- N ) DUP ROT SWAP N-INS N-SPLIT ROT ROT SWAP N-RUN SWAP N-JOIN ;
 : STEP-N ( N item -- N )
   UNPAIR SWAP DUP 0 = IF DROP N-PUSH ELSE DUP 1 = IF DROP N-PRIM
   ELSE DUP 2 = IF DROP N-CALL ELSE 4 = IF .STR ELSE DROP THEN THEN THEN THEN ;

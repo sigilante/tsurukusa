@@ -207,3 +207,7 @@ Status, 2026-12-04: rung-2 steps 1 and 2 done on branch `rung2` (spike/rung2/REA
 prototype `mix`, in Python, specializes a toy interpreter to FIB with a residual equal to FIB
 (350,330 interactions, as compiled directly). Open: generalization, `mix` in L0, and the
 rung-1 interpreter as the subject.
+Status, 2026-12-05: generalization added to the prototype; the rung-1 interpreter (`tsk.fs`,
+its number domain now passing a callee only its declared inputs) specializes to its source:
+`mix(tsk.fs, fib source)` is FIB, 350,378 interactions against 350,385 compiled directly.
+Next: `mix` in L0.

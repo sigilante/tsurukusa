@@ -86,3 +86,65 @@ What this does not show yet:
 - **`mix` is in Python.** The rung's claim is a specializer written in L0.
 - **The subject is the toy, not the rung-1 interpreter** (no `PAIR`, `UNPAIR`, `KEY` or
   `."` in the interpreted program).
+
+# Rung 2, step 3: generalization, and the rung-1 interpreter as the subject
+
+*2026-12-05. `mix.py` still in Python. `run.sh` regenerates both tables.*
+
+## Generalization
+
+Recursion under static control is unfolded: it ends by itself (a parser's loops, `LOOK`,
+`SPLITN`). A call is generalized only when it is reached through a dynamic IF from an
+ancestor call of the same word whose static data has the same structure, and the two
+differ only in numbers that static arithmetic computed *inside a dynamic IF* (tagged `C`).
+Those numbers become dynamic, the generalized key becomes a residual word, and the run
+restarts.
+
+The tag is what keeps the interpreted program static. Every number in `tsk`'s parsed
+program, its literals and word ids among them, is computed by the parser, but the parser
+runs before any dynamic IF, so none of them is tagged. A counter in the interpreted loop is
+incremented inside one, so it is.
+
+Two rules failed first, and the cases that showed it are in `cases/`:
+
+- *Only computed numbers generalize* (any static arithmetic): would generalize the parsed
+  program, whose numbers are all computed.
+- *Three distinct keys of the same shape*: `evenodd` meets `RUN`'s call of `E`, `EVEN?`'s
+  call of `ODD?` and `ODD?`'s call of `EVEN?`, three keys of one shape, before any repeats,
+  and the word ids were generalized. A cycle through k words of one shape beats any count.
+
+`twins.fs` (two words of one shape, differing only in literals, calling each other) checks
+that the program is not generalized; `counter.fs` and `counters.fs` check that counters are.
+
+## The rung-1 interpreter
+
+`tsk.fs`'s number domain now hands a callee only the items its effect takes (`N-CALL`:
+`N-INS`, `N-SPLIT`, `N-RUN`, `N-JOIN`), the change made in the toy. All tests pass, the
+fixpoint holds, and interpreter mode still matches the compiled program on every test.
+Costs: self-compilation 120.9M interactions (from 114.2M: more code to compile); the
+interpreter on `tests/fib.fs` 83.0M (from 69.8M: every call now splits and joins the
+stack).
+
+`mix.py ../../tsk.fs MAIN 0 STATIC` specializes the whole of `tsk.fs`, with `STATIC` (the
+program's source followed by `RUN`) as the first part of its input and the rest of the input
+dynamic. Parsing, checking and the dispatch all happen at specialization time; what is left
+is the program. That is the first projection: `mix(interpreter, source) = executable`.
+
+| Case (n read from input) | Compiled directly | `tsk.fs` interpreting | `mix(tsk.fs, source)` |
+|---|---|---|---|
+| fib (n = 20) | 350,385 | 92,132,616 | **350,378** |
+| evenodd | 698 | 410,972 | **607** |
+| sumsq | 605 | 423,241 | **518** |
+| rotover | 139 | 276,165 | **117** |
+| counter (n = 7) | 194 | 226,100 | **187** |
+| counters (n = 7) | 425 | 402,684 | **369** |
+| twins (n = 7) | 155 | 253,660 | **136** |
+
+Every residual prints what the program prints and costs no more than the direct compile.
+For fib the residual is the source program: `EVAL-2` is FIB, `EVAL-3` is `.`, `EVAL-1` is
+`READ`, with `READ`'s first step unrolled into `MAIN`. Each run of `mix` on `tsk.fs` takes
+about 1.6 s and 50 MB. Generalization fires on `counter` and `counters` only.
+
+What is still open: `mix` is in Python. Not covered by the cases: `PAIR`/`UNPAIR` in the
+interpreted program on data that is partly dynamic, `."`, and residual words that would
+read static input (refused, with a message). The comparison is on these seven programs.
