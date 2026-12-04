@@ -31,6 +31,27 @@ What the rows say:
 The I/O channel is not in `N`: the number domain calls `EMIT` and `KEY` directly, so the
 residual does not thread it.
 
+# The cases
+
+Each program in `cases/` defines `E ( n -- )`; `run.sh` runs it on n = 20 (7 for the last
+three), either as `MAIN ( -- ) n E 10 EMIT` or, for the rung-1 interpreter, reading n from
+the input (`READ`, added by `run.sh`).
+
+| Case | What it tests |
+|---|---|
+| `fib.fs` | Non-tail double recursion (FIB) and a recursive decimal printer `.` |
+| `fibread.fs` | FIB on a number read from the input; the subject of `mix(tsk.fs, source)` |
+| `evenodd.fs` | Mutual recursion through `DEFER` |
+| `sumsq.fs` | Non-tail recursion with a helper word that should be inlined |
+| `rotover.fs` | `ROT`/`OVER` on static and dynamic values; constant folding |
+| `counter.fs` | A static counter that grows under dynamic control: must generalize |
+| `counters.fs` | Two growing counters, one stepped by a computed amount: must generalize |
+| `twins.fs` | Two words of one shape, differing only in literals: must not generalize |
+
+All counts in the tables are `Total` interactions reported by `ivm run -d`: the net rewrites
+annihilate, commute, copy and erase, plus the IVM's graft (expanding a named net, i.e. a
+call) and extrinsic (a host operation: 32-bit arithmetic and I/O) steps.
+
 # Rung 2, step 2: a specializer that meets the bar (prototype, in Python)
 
 *2026-12-04. `mix.py` is scaffolding, like the Vine seed: it settles the algorithm before
