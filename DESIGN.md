@@ -118,8 +118,15 @@ empty stack (underflow), `IF` arms that leave different depths, a word that leav
 other than its effect's outputs, an unknown word, a token outside a definition, and a missing
 `MAIN`. Each error is printed as a `// error:` line, and a program with errors is refused:
 no net is written (so `ivm run` on the output stops with "missing main"), and in interpreter
-mode nothing runs. `tsk.fs` reports exactly the seed's lines. Only the seed diagnoses broken
-structure: a definition without `(`, an `IF` without `THEN`, a word that ends without `;`.
+mode nothing runs. For those six kinds, `tsk.fs` reports exactly the seed's lines (tested by
+`tests/boot.sh` on each kind).
+
+Only the seed diagnoses broken structure, and `tsk.fs` compiles such a program without a
+message (open): a definition with no `( … )` effect (`: X DUP ;`, `DEFER X`), a definition with
+no name, an `IF` arm that ends with `;` instead of `THEN` (`tests/err_nothen.fs`, marked
+seed-only), and `ELSE` or `THEN` outside an `IF`. Neither compiler reports a definition still
+open at the end of input (no `;`, an unterminated `( …` or `."`), a second definition of a word
+(the last one wins, `MAIN` included), or a `MAIN` whose effect is not `( -- )`.
 
 Known differences between the seed and `tsk.fs`, both open: a literal above 4294967295 is
 passed through as text by the seed (and `ivm` then fails on it), and wrapped modulo 2^32 by
@@ -350,8 +357,8 @@ statement of their own before the call.
 
 `tests/boot.sh` checks the bootstrap, and all of it holds:
 
-1. The seed compiles `tsk.fs` to `boot/tsk.iv` (152,659 bytes, 154 named words plus their
-   fragments).
+1. The seed compiles `tsk.fs` to `boot/tsk.iv` (at stage 0: 152,659 bytes, 154 named words
+   plus their fragments).
 2. **`boot/tsk.iv` compiling `tsk.fs` reproduces itself byte for byte.** So the seed's output
    equals stage 2, and stage 2 equals stage 3: the fixpoint.
 3. On every test program, `boot/tsk.iv` writes exactly what the seed writes.
@@ -384,7 +391,9 @@ Programs the seed must refuse, each with its message:
 - the wrong stack effect;
 - unequal `IF` arms;
 - an unknown word;
-- stack underflow.
+- stack underflow;
+- a token outside a definition, and no `MAIN` (added in rung 1);
+- an `IF` arm ended by `;` (added in rung 1; seed only).
 
 Compiled FIB against the hand-written one of S1 (`ivm run -d`):
 

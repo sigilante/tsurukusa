@@ -2,7 +2,8 @@
 
 Each rung of the ladder (LADDER.md) leaves a compiler behind. Every one is kept here, frozen,
 so the line of descent can be rerun at any time. `boot/tsk.iv` and `tsk.fs` at the top level
-are the current stage; the copies here are never edited.
+are the current stage. A stage is frozen when its rung is merged (stage 1 from its merge into
+`master`); after that its copies are never edited.
 
 A stage directory holds:
 
@@ -14,7 +15,7 @@ A stage directory holds:
 | Stage | Rung | From commit | `tsk.iv` | Net names | What it is |
 |---|---|---|---|---|---|
 | 0 | 0 | 2c2fee2 | 152,659 bytes | `:t::w3` | A one-pass compiler written by hand; checks no stack effects |
-| 1 | 1 | branch `rung1` | 250,049 bytes | `tsk:w3` | One evaluator, two domains: the compiler and interpreter in one program; checks effects as the seed does |
+| 1 | 1 | branch `rung1` | 249,483 bytes | `tsk:w3` | One evaluator, two domains: the compiler and interpreter in one program; checks effects as the seed does |
 
 Each stage keeps its own seed because the seeds differ: stage 0's names nets `:t::w3` and
 writes a net even for a program with errors; stage 1's names them `tsk:w3` and refuses such a

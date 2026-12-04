@@ -98,9 +98,11 @@ host extrinsics' prefixes. The seed was changed to `tsk:` names to match.
 
 Rung 1 also gave `tsk.fs` the seed's checking, which stage 0 lacked (review, 2026-12-04): a
 pass over each parsed body reports underflow, unequal `IF` arms, a wrong effect, unknown words,
-tokens outside a definition and a missing `MAIN`, with exactly the seed's messages. A program
-with errors is refused by both compilers: errors only, no net; and the interpreter does not
-run it.
+tokens outside a definition and a missing `MAIN`; for those six kinds its messages are exactly
+the seed's. Errors of broken structure (a missing effect, an `IF` arm ended by `;`, a stray
+`ELSE` or `THEN`) are still reported only by the seed; DESIGN.md, "Checking and refusal", lists
+them. A program with errors is refused by both compilers: errors only, no net; and the
+interpreter does not run it.
 
 What `tests/boot.sh` checks, and all of it holds:
 
@@ -110,8 +112,8 @@ What `tests/boot.sh` checks, and all of it holds:
   seed's output.
 - **Interpreter against compiler.** On every test program, interpreter mode prints exactly
   what the compiled program prints. This is the trust oracle that rung 0 lacked.
-- **Refusal.** On every program the seed refuses, `boot/tsk.iv` writes exactly the seed's
-  output, and interpreter mode runs nothing.
+- **Refusal.** On every program the seed refuses, except those marked seed-only, `boot/tsk.iv`
+  writes exactly the seed's output, and interpreter mode runs nothing.
 
 Two further checks, run by hand on the build before the checking pass was added (commit
 e99189d; not rerun since):
