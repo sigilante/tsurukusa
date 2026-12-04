@@ -223,3 +223,8 @@ Status, 2026-12-05 (self-interpretation rerun): on branch `rung2`'s `tsk.fs` (th
 interactions in 124 minutes (`ivm run -d`), heap 2.8 MB; stage 1's same run took 206.5
 billion. The slicing costs the interpreter about 2.1× here, against 1.19× on `fib.fs`
 (83.0M against 69.8M interactions). Where the extra cost goes has not yet been measured.
+Status, 2026-12-05 (rung 3 begun): PR #3 (`rung2`) open. On branch `rung3`,
+spike/rung3/README.md is the prefatory note: the second projection needs only the inner
+`mix` in L0; an online inner `mix` would leave its tag dispatch in the compiler, so the
+inner `mix` follows annotations. First step: record those annotations from `mix.py`'s runs
+and test whether they are congruent.
