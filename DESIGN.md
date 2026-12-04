@@ -95,7 +95,7 @@ smallest Forth in which its own compiler can be written.*
 
 A merge's principal port takes its first operand, so `a b -` is a − b (checked in S1).
 
-### Syntax the compiler recognizes (7)
+### Syntax the compiler recognizes (8)
 
 - `: NAME ( a b -- c ) … ;` defines a word. The effect comment is **required**: the compiler
   counts the names on each side, and from then on it only checks effects, never infers them.
@@ -223,8 +223,8 @@ compile (Wheeler), which is the stronger form of trust.
 | S3 | A Hedera interpreter written by hand: read `2 3 + .` from stdin, with an `ivm:list` stack and n-way dispatch, and print `5` | More than about 300 lines, or misery | 1–2 days |
 | S4 | Wire mode on S3: the same interpreter prints a `.iv` for `2 3 + .`, which `ivm` runs to print `5` | The output does not run | 1 day |
 | S5a | The seed: compiles exactly L0 to `ivm:` Hedera. Golden tests: `SQ`, `FIB`, `.`, `cat`, nested `IF`, string equality on lists | A golden test fails | **done**, 2026-12-04 |
-| S5b | `tsk.fs`, the compiler in L0 (about 300 lines) | — | days |
-| S5c | Fixpoint: seed → `tsk1.iv`; `tsk1` on `tsk.fs` → `tsk2.iv`; `tsk2` on `tsk.fs` → `tsk3.iv`; require `tsk2.iv` = `tsk3.iv` byte for byte | They differ | — |
+| S5b | `tsk.fs`, the compiler in L0 (about 300 lines) | — | **done**, 2026-12-04 |
+| S5c | Fixpoint: seed → `tsk1.iv`; `tsk1` on `tsk.fs` → `tsk2.iv`; `tsk2` on `tsk.fs` → `tsk3.iv`; require `tsk2.iv` = `tsk3.iv` byte for byte | They differ | **reached**, 2026-12-04 |
 
 S1 comes first because it tests the claim that makes the project worth doing.
 
@@ -275,6 +275,47 @@ enum stack), built with `vine build --opt-all`:
 So Futamura's first projection works with a tool we already have: **a Forth interpreter
 written in Vine, plus Vine's optimizer, is a Forth compiler.** This changes the seed question
 (see below).
+
+### S5b and S5c: the compiler in L0, and the fixpoint (`tsk.fs`, `boot/tsk.iv`)
+
+`tsk.fs` is the L0 compiler written in L0: about 330 lines and 150 words, with no other
+language involved. It reads source with `KEY` and writes Hedera with `EMIT`, emitting as it
+reads.
+
+Its state is two pair-records threaded on the stack:
+- **A**, the globals: the next wire number, and the dictionary as an association list.
+- **C**, the fragment being compiled: the compile-time stack, the `IO` wire, the output
+  wire, its name, and how it ends.
+
+Each `IF` closes the current fragment and compiles its arms and continuation as new
+fragments, as specified above. The compiler's own recursion is mutual (FRAG → LOOP → C-IF →
+ARM → FRAG), so L0 gained `DEFER`.
+
+It is written to produce exactly the seed's output: the same wire numbers, net names and
+layout. That made differential testing possible before the fixpoint, and the fixpoint
+immediate.
+
+One fix to the seed was needed. An arm's stack wires were allocated inline in the argument
+list of the recursive call (`frag(…, wires(&fresh, d), …)`). The way Vine threads `&fresh`
+there numbers them *after* everything the call allocates. The output was valid, but no
+compiler that emits as it reads can reproduce that order. The seed now takes them in a
+statement of their own before the call.
+
+`tests/boot.sh` checks the bootstrap, and all of it holds:
+
+1. The seed compiles `tsk.fs` to `boot/tsk.iv` (152,659 bytes, 154 named words plus their
+   fragments).
+2. **`boot/tsk.iv` compiling `tsk.fs` reproduces itself byte for byte.** So the seed's output
+   equals stage 2, and stage 2 equals stage 3: the fixpoint.
+3. On every test program, `boot/tsk.iv` writes exactly what the seed writes.
+
+One self-compilation (`ivm run -d`) takes 195,798,612 interactions with a heap of 283 KB, and
+about 2 s of wall clock. Its depth is 6,264,031 and its breadth 31. The compiler is close to
+sequential: every token passes through the single `IO` chain, and each fragment's text must
+follow the last.
+
+From here the seed is not needed. Vine stays in use only as the source of the `ivm` binary
+that runs `boot/tsk.iv`.
 
 ### S5a: the seed (`seed/tsk0.vi`, `tests/`)
 

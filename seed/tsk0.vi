@@ -21,11 +21,9 @@ pub fn main(&io: &IO) {
   let fresh = 0;
   let dict: List[Entry] = [];
   let next_id = 0;
-  let main_id = 0;
-  let found_main = false;
   let errors = "";
   while toks.pop_front() is Some(t) {
-    if t == ":" {
+    if t == ":" or t == "DEFER" {
       let name = toks.pop_front().or_use("");
       let ins = 0;
       let outs = 0;
@@ -40,12 +38,25 @@ pub fn main(&io: &IO) {
           _ { outs += 1; }
         }
       }
+      // A `:` for a name already in the dictionary (declared by DEFER) takes its id, so
+      // calls compiled before the definition reach it. DEFER declares and compiles nothing.
       let id = next_id;
-      next_id += 1;
+      let known = false;
+      if t == ":" {
+        match lookup(dict, name) {
+          Some(Entry(_, old, _, _)) {
+            id = old;
+            known = true;
+          }
+          None() {}
+        }
+      }
+      if !known {
+        next_id += 1;
+      }
       dict.push_front(Entry(name, id, ins, outs));
-      if name == "MAIN" {
-        main_id = id;
-        found_main = true;
+      if t == "DEFER" {
+        continue;
       }
       let stack = wires(&fresh, ins);
       let (term, depth) = frag(&out, &fresh, &toks, &dict, &errors, word_net(id), stack, End::Ret());
@@ -59,10 +70,13 @@ pub fn main(&io: &IO) {
       errors ++= "// error: `{t}` outside a definition\n";
     }
   }
-  if found_main {
-    out ++= "iv:main \{\n  ^ = ivm:x(io0 io1)\n  ivm:graft[{word_net(main_id)}] = ivm:x(io0 io1)\n}\n";
-  } else {
-    errors ++= "// error: no MAIN\n";
+  match lookup(dict, "MAIN") {
+    Some(Entry(_, main_id, _, _)) {
+      out ++= "iv:main \{\n  ^ = ivm:x(io0 io1)\n  ivm:graft[{word_net(main_id)}] = ivm:x(io0 io1)\n}\n";
+    }
+    None() {
+      errors ++= "// error: no MAIN\n";
+    }
   }
   io.print(errors ++ out);
 }
@@ -149,10 +163,15 @@ fn frag(
         lines ++= "  {i} = ivm:ext:merge[ivm:branch](ivm:branch[{else_}, {then_}] ivm:x({bundle(io, stack)} {o}))\n";
         out ++= "{name} \{\n{lines}}\n\n";
         let d = stack.len();
-        let (t1, d1) = frag(&out, &fresh, &toks, &dict, &errors, then_, wires(&fresh, d), End::Graft(cont));
+        // Each arm's and the continuation's stack wires are taken before the call, in their own
+        // statement: inline in the argument list, Vine would number them after everything the
+        // call allocates.
+        let s1 = wires(&fresh, d);
+        let (t1, d1) = frag(&out, &fresh, &toks, &dict, &errors, then_, s1, End::Graft(cont));
         let d2 = d;
         if t1 == "ELSE" {
-          let (t2, d2_) = frag(&out, &fresh, &toks, &dict, &errors, else_, wires(&fresh, d), End::Graft(cont));
+          let s2 = wires(&fresh, d);
+          let (t2, d2_) = frag(&out, &fresh, &toks, &dict, &errors, else_, s2, End::Graft(cont));
           d2 = d2_;
           if t2 != "THEN" {
             errors ++= "// error: ELSE arm ends with `{t2}`, not THEN\n";
@@ -169,7 +188,8 @@ fn frag(
         if d1 != d2 {
           errors ++= "// error: IF arms leave {d1} and {d2} items\n";
         }
-        return frag(&out, &fresh, &toks, &dict, &errors, cont, wires(&fresh, d1), end);
+        let s3 = wires(&fresh, d1);
+        return frag(&out, &fresh, &toks, &dict, &errors, cont, s3, end);
       }
       t == "(" {
         while toks.pop_front() is Some(c) and c != ")" {}
