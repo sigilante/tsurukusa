@@ -1,0 +1,60 @@
+// S2b(2): source as text. As s2/pe.vi, but the program is parsed from a constant string.
+// Original header: does Vine's optimizer (--opt-all) partially evaluate an interpreter over a constant
+// program? `run` is a tiny stack-machine Forth; `f` runs the constant program
+// `DUP * 3 +` on a stack holding a runtime value x, and `k` runs `2 3 4 * +` on an empty one.
+
+enum* Prog {
+  End(),
+  Lit(N32, Prog),
+  Add(Prog),
+  Mul(Prog),
+  Dup(Prog),
+}
+
+enum* Stack {
+  Nil(),
+  Cons(N32, Stack),
+}
+
+fn run(p: Prog, s: Stack) -> Stack {
+  match p {
+    Prog::End() { s }
+    Prog::Lit(n, p) { run(p, Stack::Cons(n, s)) }
+    Prog::Add(p) { match s { Stack::Cons(b, Stack::Cons(a, s)) { run(p, Stack::Cons(a + b, s)) } _ { Stack::Nil() } } }
+    Prog::Mul(p) { match s { Stack::Cons(b, Stack::Cons(a, s)) { run(p, Stack::Cons(a * b, s)) } _ { Stack::Nil() } } }
+    Prog::Dup(p) { match s { Stack::Cons(a, s) { run(p, Stack::Cons(a, Stack::Cons(a, s))) } _ { Stack::Nil() } } }
+  }
+}
+
+fn top(s: Stack) -> N32 {
+  match s { Stack::Cons(a, _) { a } _ { 0 } }
+}
+
+// Parse words separated by single spaces: DUP, *, +, or a decimal literal.
+fn parse(cs: List[Char]) -> Prog {
+  if cs.len() == 0 { return Prog::End(); }
+  let w: List[Char] = [];
+  while cs.pop_front() is Some(c) and c != ' ' { w.push_back(c); }
+  let rest = parse(cs);
+  let word = w as String;
+  if word == "DUP" { Prog::Dup(rest) } else {
+    if word == "*" { Prog::Mul(rest) } else {
+      if word == "+" { Prog::Add(rest) } else { Prog::Lit(digits(word as List[Char]), rest) }
+    }
+  }
+}
+
+fn digits(cs: List[Char]) -> N32 {
+  let n = 0;
+  while cs.pop_front() is Some(c) { n = n * 10 + ((c as N32) - 48); }
+  n
+}
+
+pub fn f(x: N32) -> N32 {
+  top(run(parse("DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 + DUP * 3 +" as List[Char]), Stack::Cons(x, Stack::Nil())))
+}
+
+pub fn main(&io: &IO) {
+  let x = match io.read_char() { Some(c) { c as N32 } None() { 0 } };
+  io.println("{f(x)}");
+}

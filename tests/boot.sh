@@ -1,0 +1,25 @@
+#!/bin/sh
+# Usage: tests/boot.sh   (VINE, IVM: paths to the binaries; default: on PATH)
+# The bootstrap, checked:
+#   1. the seed compiles tsk.fs to tsk1.iv, and tsk1.iv equals the committed boot/tsk.iv;
+#   2. boot/tsk.iv compiles tsk.fs to itself, byte for byte (the fixpoint);
+#   3. on every test program the seed accepts, boot/tsk.iv writes exactly the seed's output.
+set -u
+VINE=${VINE:-vine}
+IVM=${IVM:-ivm}
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'command rm -rf "$tmp"' EXIT
+fail=0
+"$VINE" run seed/tsk0.vi --no-stats < tsk.fs > "$tmp/tsk1.iv"
+if cmp -s "$tmp/tsk1.iv" boot/tsk.iv; then echo "ok   seed(tsk.fs) = boot/tsk.iv"; else echo "FAIL seed(tsk.fs) differs from boot/tsk.iv"; fail=1; fi
+"$IVM" run --no-stats boot/tsk.iv < tsk.fs > "$tmp/tsk2.iv"
+if cmp -s "$tmp/tsk2.iv" boot/tsk.iv; then echo "ok   boot/tsk.iv(tsk.fs) = boot/tsk.iv (fixpoint)"; else echo "FAIL not a fixpoint"; fail=1; fi
+for t in tests/*.fs; do
+  n=$(basename "$t" .fs)
+  [ -f "tests/$n.err" ] && continue
+  "$VINE" run seed/tsk0.vi --no-stats < "$t" > "$tmp/$n.seed.iv"
+  "$IVM" run --no-stats boot/tsk.iv < "$t" > "$tmp/$n.tsk.iv"
+  if cmp -s "$tmp/$n.seed.iv" "$tmp/$n.tsk.iv"; then echo "ok   $n: tsk = seed"; else echo "FAIL $n: tsk differs from seed"; fail=1; fi
+done
+exit $fail

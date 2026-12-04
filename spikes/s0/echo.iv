@@ -1,0 +1,5 @@
+iv:main {
+  ^ = ivm:x(io0 io2)
+  io0 = ivm:ext:split[root:io:read_char](c io1)
+  io1 = ivm:ext:merge[root:io:print_char](c io2)
+}

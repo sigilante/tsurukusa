@@ -1,0 +1,104 @@
+
+iv:main {
+  ^ = ivm:x(ivm:ext:split[root:io:read_char](ivm:y(0 ivm:ext:merge[vi:n32:ne](ivm:n32#0xffffffff ivm:ext:merge[ivm:branch](
+    ivm:branch[:root::IO::read_char#5, :root::IO::read_char#4]
+    ivm:x(0 ivm:x(ivm:ext:merge[ivm:branch](
+      ivm:branch[:scale100::main#4, :scale100::main#5]
+      ivm:x(ivm:y(ivm:ext:merge[vi:n32:mul](1 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](2 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](3 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](4 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](5 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](6 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](7 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](8 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](9 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](10 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](11 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](12 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](13 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](14 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](15 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](16 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](17 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](18 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](19 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](20 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](21 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](22 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](23 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](24 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](25 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](26 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](27 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](28 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](29 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](30 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](31 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](32 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](33 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](34 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](35 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](36 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](37 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](38 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](39 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](40 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](41 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](42 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](43 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](44 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](45 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](46 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](47 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](48 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](49 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](50 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](51 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](52 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](53 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](54 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](55 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](56 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](57 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](58 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](59 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](60 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](61 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](62 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](63 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](64 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](65 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](66 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](67 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](68 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](69 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](70 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](71 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](72 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](73 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](74 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](75 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](76 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](77 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](78 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](79 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](80 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](81 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](82 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](83 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](84 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](85 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](86 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](87 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](88 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](89 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](90 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](91 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](92 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](93 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](94 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](95 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](96 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](97 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](98 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](99 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(ivm:ext:merge[vi:n32:mul](100 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(101 ivm:ext:merge[vi:n32:ne](ivm:n32 ivm:ext:merge[ivm:branch](
+        ivm:branch[:root::numeric::N32::to_string::cast#3, :root::numeric::N32::to_string::cast#2]
+        ivm:x(101 ivm:x(
+          ivm:y(102 ivm:ext:merge[vi:n32:ne](ivm:n32 ivm:ext:merge[ivm:branch](
+            ivm:branch[:root::data::List::Iter::advance#3, :root::data::List::Iter::advance#2]
+            ivm:x(102 ivm:x(103 ivm:x(104 ivm:x(ivm:ext:merge[ivm:branch](
+              ivm:branch[:root::IO::print#4, :root::IO::print#5]
+              ivm:x(ivm:x(105 ivm:ext:merge[root:io:print_char](ivm:n32#10 106)) 107)
+            ) 107))))
+          )))
+          ivm:x(103 104)
+        ))
+      ))))) 100))) 99))) 98))) 97))) 96))) 95))) 94))) 93))) 92))) 91))) 90))) 89))) 88))) 87))) 86))) 85))) 84))) 83))) 82))) 81))) 80))) 79))) 78))) 77))) 76))) 75))) 74))) 73))) 72))) 71))) 70))) 69))) 68))) 67))) 66))) 65))) 64))) 63))) 62))) 61))) 60))) 59))) 58))) 57))) 56))) 55))) 54))) 53))) 52))) 51))) 50))) 49))) 48))) 47))) 46))) 45))) 44))) 43))) 42))) 41))) 40))) 39))) 38))) 37))) 36))) 35))) 34))) 33))) 32))) 31))) 30))) 29))) 28))) 27))) 26))) 25))) 24))) 23))) 22))) 21))) 20))) 19))) 18))) 17))) 16))) 15))) 14))) 13))) 12))) 11))) 10))) 9))) 8))) 7))) 6))) 5))) 4))) 3))) 2))) 1) 108)
+    ) 108))
+  ))) 105) 106)
+}
+
+:root::data::List::Iter::advance#2 {
+  ^ = ivm:x(
+    ivm:ext:merge[vi:n32:sub](ivm:n32#1 0)
+    ivm:x(
+      ivm:x(1 2)
+      ivm:x(3 ivm:x(ivm:n32#1 ivm:x(1 ivm:x(0 ivm:x(2 3)))))
+    )
+  )
+}
+
+:root::data::List::Iter::advance#3 {
+  ^ = ivm:x(ivm:eraser ivm:x(ivm:eraser ivm:x(ivm:eraser ivm:x(ivm:n32 ivm:eraser))))
+}
+
+:root::IO::print#4 {
+  ^ = ivm:x(ivm:x(0 0) ivm:eraser)
+}
+
+:root::IO::print#5 {
+  ^ = ivm:x(
+    ivm:x(ivm:ext:merge[root:io:print_char](0 1) 2)
+    ivm:x(0 ivm:x(
+      ivm:y(3 ivm:ext:merge[vi:n32:ne](ivm:n32 ivm:ext:merge[ivm:branch](
+        ivm:branch[:root::data::List::Iter::advance#3, :root::data::List::Iter::advance#2]
+        ivm:x(3 ivm:x(4 ivm:x(5 ivm:x(ivm:ext:merge[ivm:branch](
+          ivm:branch[:root::IO::print#4, :root::IO::print#5]
+          ivm:x(ivm:x(1 2) 6)
+        ) 6))))
+      )))
+      ivm:x(4 5)
+    ))
+  )
+}
+
+:root::numeric::N32::to_string::cast#2 {
+  ^ = ivm:x(ivm:y(0 ivm:ext:merge[vi:n32:ne](ivm:n32 ivm:ext:merge[ivm:branch](
+    ivm:branch[:root::numeric::N32::to_string::cast#6, :root::numeric::N32::to_string::cast#5]
+    ivm:x(0 ivm:x(ivm:x(ivm:n32 ivm:x(1 1)) 2))
+  ))) 2)
+}
+
+:root::numeric::N32::to_string::cast#3 {
+  ^ = ivm:x(ivm:eraser ivm:x(ivm:n32#1 ivm:x(ivm:x(ivm:n32#48 0) 0)))
+}
+
+:root::numeric::N32::to_string::cast#5 {
+  ^ = ivm:x(
+    ivm:y(
+      ivm:ext:merge[vi:n32:div](ivm:n32#10 ivm:y(0 ivm:ext:merge[vi:n32:ne](ivm:n32 ivm:ext:merge[ivm:branch](
+        ivm:branch[:root::numeric::N32::to_string::cast#6, :root::numeric::N32::to_string::cast#5]
+        ivm:x(0 ivm:x(ivm:x(1 ivm:x(ivm:x(2 3) 4)) 5))
+      ))))
+      ivm:ext:merge[vi:n32:rem](ivm:n32#10 ivm:ext:merge:swap[vi:n32:add](ivm:n32#48 2))
+    )
+    ivm:x(ivm:x(
+      ivm:ext:merge:swap[vi:n32:add](ivm:n32#1 1)
+      ivm:x(3 4)
+    ) 5)
+  )
+}
+
+:root::numeric::N32::to_string::cast#6 {
+  ^ = ivm:x(ivm:eraser ivm:x(0 0))
+}
+
+:root::IO::read_char#4 {
+  ^ = ivm:x(0 ivm:x(ivm:n32#1 0))
+}
+
+:root::IO::read_char#5 {
+  ^ = ivm:x(ivm:eraser ivm:x(ivm:n32 ivm:eraser))
+}
+
+:scale100::main#4 {
+  ^ = ivm:x(ivm:n32 ivm:eraser)
+}
+
+:scale100::main#5 {
+  ^ = ivm:x(0 0)
+}
+

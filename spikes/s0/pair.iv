@@ -1,0 +1,11 @@
+iv:main {
+  ^ = ivm:x(io0 io2)
+  ivm:n32#65 = ivm:ext:merge[ivm:pair](ivm:n32#66 p)
+  p = ivm:y(p1 p2)
+  p1 = ivm:ext:split[ivm:unpair](a1 b1)
+  p2 = ivm:ext:split[ivm:unpair](a2 b2)
+  b1 = ivm:eraser
+  a2 = ivm:eraser
+  io0 = ivm:ext:merge[root:io:print_char](a1 io1)
+  io1 = ivm:ext:merge[root:io:print_char](b2 io2)
+}

@@ -1,0 +1,8 @@
+iv:main {
+  ^ = ivm:x(io0 io2)
+  ivm:x(ivm:n32#65 ivm:n32#66) = ivm:y(p1 p2)
+  p1 = ivm:x(a1 ivm:eraser)
+  p2 = ivm:x(ivm:eraser b2)
+  io0 = ivm:ext:merge[root:io:print_char](a1 io1)
+  io1 = ivm:ext:merge[root:io:print_char](b2 io2)
+}

@@ -1,0 +1,60 @@
+// S1: FIB and . compiled by hand, as tsurukusa would compile them.
+//   : FIB  DUP 2 < IF ELSE DUP 1 - FIB SWAP 2 - FIB + THEN ;
+//   : .    DUP 10 < IF 48 + EMIT ELSE DUP 10 / . 10 MOD 48 + EMIT THEN ;
+//   N FIB . 10 EMIT
+// A word ( a -- b ) is a net with ^ = x(a b); a word that does IO takes x(a io) to io'.
+// An IF is a 2-way ivm:branch over two named nets; index 0 is the ELSE arm, as Vine emits.
+
+iv:main {
+  ^ = ivm:x(io0 io2)
+  ivm:graft[:f::fib] = ivm:x(ivm:n32#N r)
+  ivm:graft[:f::dot] = ivm:x(ivm:x(r io0) io1)
+  io1 = ivm:ext:merge[root:io:print_char](ivm:n32#10 io2)
+}
+
+// FIB ( n -- fib(n) )
+:f::fib {
+  ^ = ivm:x(n out)
+  n = ivm:y(n1 n2)
+  n1 = ivm:ext:merge[vi:n32:lt](ivm:n32#2 c)
+  c = ivm:ext:merge[ivm:branch](ivm:branch[:f::fib::rec, :f::fib::base] ivm:x(n2 out))
+}
+
+// n < 2: fib(n) = n
+:f::fib::base {
+  ^ = ivm:x(n n)
+}
+
+// otherwise: fib(n - 1) + fib(n - 2); the two calls share no wire
+:f::fib::rec {
+  ^ = ivm:x(n out)
+  n = ivm:y(a b)
+  a = ivm:ext:merge[vi:n32:sub](ivm:n32#1 a1)
+  b = ivm:ext:merge[vi:n32:sub](ivm:n32#2 b1)
+  ivm:graft[:f::fib] = ivm:x(a1 r1)
+  ivm:graft[:f::fib] = ivm:x(b1 r2)
+  r1 = ivm:ext:merge[vi:n32:add](r2 out)
+}
+
+// . ( io n -- io ), decimal
+:f::dot {
+  ^ = ivm:x(ivm:x(n io) io_out)
+  n = ivm:y(n1 n2)
+  n1 = ivm:ext:merge[vi:n32:lt](ivm:n32#10 c)
+  c = ivm:ext:merge[ivm:branch](ivm:branch[:f::dot::rec, :f::dot::digit] ivm:x(ivm:x(n2 io) io_out))
+}
+
+:f::dot::digit {
+  ^ = ivm:x(ivm:x(n io) io_out)
+  n = ivm:ext:merge[vi:n32:add](ivm:n32#48 ch)
+  io = ivm:ext:merge[root:io:print_char](ch io_out)
+}
+
+:f::dot::rec {
+  ^ = ivm:x(ivm:x(n io) io_out)
+  n = ivm:y(a b)
+  a = ivm:ext:merge[vi:n32:div](ivm:n32#10 q)
+  b = ivm:ext:merge[vi:n32:rem](ivm:n32#10 d)
+  ivm:graft[:f::dot] = ivm:x(ivm:x(q io) io1)
+  ivm:graft[:f::dot::digit] = ivm:x(ivm:x(d io1) io_out)
+}
