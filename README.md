@@ -1,8 +1,8 @@
-# tsurukusa
+# つる植物 • つるくさ • “tsurukusa”
 
-A Forth that compiles to nets: each word becomes a net for the
-[IVM](https://github.com/VineLang/vine), written in Hedera, so the data stack disappears at
-compile time and independent work runs in parallel without being scheduled.
+A Forth built for the [IVM](https://github.com/VineLang/vine), reducing to Hedera [inets](https://sigilante.github.io/inets).
+Each word compiles to a net, so the data stack disappears at compile time and independent work
+runs in parallel without being scheduled.
 
 State: L0, the kernel language, is self-hosting. `tsk.fs` is the compiler written in L0;
 `boot/tsk.iv` is that compiler as an IVM net, and it compiles `tsk.fs` back to itself byte for
