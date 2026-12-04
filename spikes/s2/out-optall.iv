@@ -1,0 +1,5 @@
+
+iv:main {
+  ^ = ivm:x(ivm:ext:merge[root:io:print_char](ivm:n32#53 ivm:ext:merge[root:io:print_char](ivm:n32#50 ivm:ext:merge[root:io:print_char](ivm:n32#32 ivm:ext:merge[root:io:print_char](ivm:n32#49 ivm:ext:merge[root:io:print_char](ivm:n32#52 ivm:ext:merge[root:io:print_char](ivm:n32#10 0)))))) 0)
+}
+

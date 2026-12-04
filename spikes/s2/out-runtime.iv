@@ -1,0 +1,104 @@
+
+iv:main {
+  ^ = ivm:x(ivm:ext:split[root:io:read_char](ivm:y(0 ivm:ext:merge[vi:n32:ne](ivm:n32#0xffffffff ivm:ext:merge[ivm:branch](
+    ivm:branch[:root::IO::read_char#5, :root::IO::read_char#4]
+    ivm:x(0 ivm:x(ivm:ext:merge[ivm:branch](
+      ivm:branch[:pe::main#4, :pe::main#5]
+      ivm:x(ivm:y(ivm:ext:merge[vi:n32:mul](1 ivm:ext:merge[vi:n32:add](ivm:n32#3 ivm:y(2 ivm:ext:merge[vi:n32:ne](ivm:n32 ivm:ext:merge[ivm:branch](
+        ivm:branch[:root::numeric::N32::to_string::cast#3, :root::numeric::N32::to_string::cast#2]
+        ivm:x(2 ivm:x(
+          ivm:ext:merge:swap[vi:n32:add](ivm:n32#1 ivm:ext:merge[vi:n32:add](ivm:n32#2 ivm:y(3 ivm:ext:merge[vi:n32:ne](ivm:n32 ivm:ext:merge[ivm:branch](
+            ivm:branch[:root::data::List::Iter::advance#3, :root::data::List::Iter::advance#2]
+            ivm:x(3 ivm:x(4 ivm:x(5 ivm:x(ivm:ext:merge[ivm:branch](
+              ivm:branch[:root::IO::print#4, :root::IO::print#5]
+              ivm:x(ivm:x(6 ivm:ext:merge[root:io:print_char](ivm:n32#10 7)) 8)
+            ) 8))))
+          )))))
+          ivm:x(4 ivm:x(ivm:n32#32 ivm:x(ivm:n32#49 ivm:x(ivm:n32#52 5))))
+        ))
+      ))))) 1) 9)
+    ) 9))
+  ))) 6) 7)
+}
+
+:root::data::List::Iter::advance#2 {
+  ^ = ivm:x(
+    ivm:ext:merge[vi:n32:sub](ivm:n32#1 0)
+    ivm:x(
+      ivm:x(1 2)
+      ivm:x(3 ivm:x(ivm:n32#1 ivm:x(1 ivm:x(0 ivm:x(2 3)))))
+    )
+  )
+}
+
+:root::data::List::Iter::advance#3 {
+  ^ = ivm:x(ivm:eraser ivm:x(ivm:eraser ivm:x(ivm:eraser ivm:x(ivm:n32 ivm:eraser))))
+}
+
+:root::IO::print#4 {
+  ^ = ivm:x(ivm:x(0 0) ivm:eraser)
+}
+
+:root::IO::print#5 {
+  ^ = ivm:x(
+    ivm:x(ivm:ext:merge[root:io:print_char](0 1) 2)
+    ivm:x(0 ivm:x(
+      ivm:y(3 ivm:ext:merge[vi:n32:ne](ivm:n32 ivm:ext:merge[ivm:branch](
+        ivm:branch[:root::data::List::Iter::advance#3, :root::data::List::Iter::advance#2]
+        ivm:x(3 ivm:x(4 ivm:x(5 ivm:x(ivm:ext:merge[ivm:branch](
+          ivm:branch[:root::IO::print#4, :root::IO::print#5]
+          ivm:x(ivm:x(1 2) 6)
+        ) 6))))
+      )))
+      ivm:x(4 5)
+    ))
+  )
+}
+
+:root::numeric::N32::to_string::cast#2 {
+  ^ = ivm:x(ivm:y(0 ivm:ext:merge[vi:n32:ne](ivm:n32 ivm:ext:merge[ivm:branch](
+    ivm:branch[:root::numeric::N32::to_string::cast#6, :root::numeric::N32::to_string::cast#5]
+    ivm:x(0 ivm:x(ivm:x(ivm:n32 ivm:x(1 1)) 2))
+  ))) 2)
+}
+
+:root::numeric::N32::to_string::cast#3 {
+  ^ = ivm:x(ivm:eraser ivm:x(ivm:n32#1 ivm:x(ivm:x(ivm:n32#48 0) 0)))
+}
+
+:root::numeric::N32::to_string::cast#5 {
+  ^ = ivm:x(
+    ivm:y(
+      ivm:ext:merge[vi:n32:div](ivm:n32#10 ivm:y(0 ivm:ext:merge[vi:n32:ne](ivm:n32 ivm:ext:merge[ivm:branch](
+        ivm:branch[:root::numeric::N32::to_string::cast#6, :root::numeric::N32::to_string::cast#5]
+        ivm:x(0 ivm:x(ivm:x(1 ivm:x(ivm:x(2 3) 4)) 5))
+      ))))
+      ivm:ext:merge[vi:n32:rem](ivm:n32#10 ivm:ext:merge:swap[vi:n32:add](ivm:n32#48 2))
+    )
+    ivm:x(ivm:x(
+      ivm:ext:merge:swap[vi:n32:add](ivm:n32#1 1)
+      ivm:x(3 4)
+    ) 5)
+  )
+}
+
+:root::numeric::N32::to_string::cast#6 {
+  ^ = ivm:x(ivm:eraser ivm:x(0 0))
+}
+
+:root::IO::read_char#4 {
+  ^ = ivm:x(0 ivm:x(ivm:n32#1 0))
+}
+
+:root::IO::read_char#5 {
+  ^ = ivm:x(ivm:eraser ivm:x(ivm:n32 ivm:eraser))
+}
+
+:pe::main#4 {
+  ^ = ivm:x(ivm:n32 ivm:eraser)
+}
+
+:pe::main#5 {
+  ^ = ivm:x(0 0)
+}
+

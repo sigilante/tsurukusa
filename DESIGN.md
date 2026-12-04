@@ -118,7 +118,7 @@ to be an *interpreter*.
 3. **A Python seed thrown away after the fixpoint.** This is the shape of OCaml's `boot/`.
    Ruled out unless 1 and 2 both fail.
 
-Recommendation: try 1 under a strict kill test (spike S3 below), and fall back to 2. If both
+Recommendation (revised after S2): seed 2 has become cheap. An *interpreter* in Vine plus `vine build --opt-all` is the compiler, with no compiler code to write. Try that first (S2b: recursive words and text input), and keep 1 as the stretch goal for a seed that trusts only `ivm`. If both
 seeds exist one day, compiling with each and comparing the resulting nets is a diverse double
 compile (Wheeler), which is the stronger form of trust.
 
@@ -127,13 +127,72 @@ compile (Wheeler), which is the stronger form of trust.
 | | Spike | Kill test | Cost |
 |---|---|---|---|
 | S0 | The mapping, copying, linearity, stdin (above) | — | done, 2026-12-04 |
-| S1 | Compile `FIB` by hand and measure breadth against n with `ivm run -d` | Breadth does not grow with n | half a day |
-| S2 | Read `ivy/src/engine.rs` to see whether Vine's optimizer can evaluate the interpreter applied to constant source (Poet's long shot) | It does not handle extrinsics or branches | an hour |
+| S1 | Compile `FIB` by hand and measure breadth against n with `ivm run -d` | Breadth does not grow with n | **passed**, 2026-12-04 |
+| S2 | Read `ivy/src/engine.rs` to see whether Vine's optimizer can evaluate the interpreter applied to constant source (Poet's long shot) | It does not handle extrinsics or branches | **passed**, 2026-12-04 |
 | S3 | A Hedera interpreter written by hand: read `2 3 + .` from stdin, with an `ivm:list` stack and n-way dispatch, and print `5` | More than about 300 lines, or misery | 1–2 days |
 | S4 | Wire mode on S3: the same interpreter prints a `.iv` for `2 3 + .`, which `ivm` runs to print `5` | The output does not run | 1 day |
 | S5 | Choose the seed; write `tsk.fs` up to the fixpoint | — | open |
 
 S1 comes first because it tests the claim that makes the project worth doing.
+
+## Results
+
+### S1: FIB, compiled by hand (`spikes/s1/fib.iv`)
+
+`: FIB DUP 2 < IF ELSE DUP 1 - FIB SWAP 2 - FIB + THEN ;` and a decimal `.` were compiled by
+hand to `ivm:` nets: one net per word and one per arm of each `IF`, with the arms chosen by a
+2-way `ivm:branch` (index 0 is the ELSE arm, as Vine emits). The results are correct for
+n = 0, 1, 2, 10, 20 and 34 (5,702,887). `ivm run -d`:
+
+| n | total interactions | depth | breadth |
+|---:|---:|---:|---:|
+| 5 | 147 | 49 | 3 |
+| 10 | 1,622 | 99 | 16 |
+| 15 | 17,803 | 149 | 119 |
+| 20 | 197,082 | 199 | 990 |
+| 25 | 2,185,145 | 249 | 8,775 |
+
+Depth is exactly 10n − 1, and the total grows by about φ⁵ ≈ 11 per step of 5, so breadth
+grows exponentially. The two recursive calls share no wire, and nothing orders them.
+
+Wall clock with real threads (`ivm run -w W`, n = 34, 166M interactions, two runs each, on a
+shared machine with load 3 to 5): 1.92 s with 1 worker, 1.29–1.59 s with 4, 0.96–0.99 s with
+8, and 0.68–0.82 s with 12. That is a 2.0× speedup at 8 workers and 2.4–2.8× at 12. So
+this host's scheduler turns the breadth into only a modest speedup; the breadth itself is
+what an interaction-net CPU would use. This is not a clean benchmark.
+
+### S2: Vine's optimizer as the compiler (`spikes/s2/pe.vi`)
+
+`ivy/src/engine.rs` is generic; Vine registers its rules in `vine/src/backend.rs`
+(`optimizations`). They are graft expansion, annihilation, commutation, erasure, eta, a
+`bool_if` on a constant bool, an enum match on a constant variant, and constant arithmetic.
+They run on `vi:` nets, before lowering to `ivm:`. Those are the rules partial evaluation
+needs.
+
+The test is a stack-machine interpreter written in Vine (`run`, over an enum program and an
+enum stack), built with `vine build --opt-all`:
+
+- When every input is constant (`k`, and `f(7)`), the whole program folds to six constant
+  `print_char`s writing `52 14`. Even the decimal formatting is gone.
+- When x is read from stdin, `f` runs the constant program `DUP * 3 +` on it. Nothing of the
+  interpreter (`run`, `top`, `Prog`, `Stack`) is left. The residual is
+  `ivm:y(… ivm:ext:merge[vi:n32:mul](… ivm:ext:merge[vi:n32:add](ivm:n32#3 …)))`, which is
+  DUP, `*`, `3 +`: the compiled program. Run on `7` (55), it prints 3028.
+
+So Futamura's first projection works with a tool we already have: **a Forth interpreter
+written in Vine, plus Vine's optimizer, is a Forth compiler.** This changes the seed question
+(see below).
+
+Not yet tested:
+- **Recursive words.** The optimizer expands grafts eagerly under `--opt-limit`. A Forth word
+  that recurses on a value known only at run time must leave a residual call rather than
+  unroll without end.
+- **Source given as text.** Here the program is a Vine enum constant. Tokenizing a constant
+  string must fold too.
+- **Scale.** How long the optimizer takes on a program of real size.
+
+Caveat: this compiler runs inside the Vine compiler (Rust), not on the IVM. It is a seed, not
+the self-hosting stage.
 
 ## Tests, without Python
 

@@ -1,0 +1,43 @@
+// S2: does Vine's optimizer (--opt-all) partially evaluate an interpreter over a constant
+// program? `run` is a tiny stack-machine Forth; `f` runs the constant program
+// `DUP * 3 +` on a stack holding a runtime value x, and `k` runs `2 3 4 * +` on an empty one.
+
+enum* Prog {
+  End(),
+  Lit(N32, Prog),
+  Add(Prog),
+  Mul(Prog),
+  Dup(Prog),
+}
+
+enum* Stack {
+  Nil(),
+  Cons(N32, Stack),
+}
+
+fn run(p: Prog, s: Stack) -> Stack {
+  match p {
+    Prog::End() { s }
+    Prog::Lit(n, p) { run(p, Stack::Cons(n, s)) }
+    Prog::Add(p) { match s { Stack::Cons(b, Stack::Cons(a, s)) { run(p, Stack::Cons(a + b, s)) } _ { Stack::Nil() } } }
+    Prog::Mul(p) { match s { Stack::Cons(b, Stack::Cons(a, s)) { run(p, Stack::Cons(a * b, s)) } _ { Stack::Nil() } } }
+    Prog::Dup(p) { match s { Stack::Cons(a, s) { run(p, Stack::Cons(a, Stack::Cons(a, s))) } _ { Stack::Nil() } } }
+  }
+}
+
+fn top(s: Stack) -> N32 {
+  match s { Stack::Cons(a, _) { a } _ { 0 } }
+}
+
+pub fn f(x: N32) -> N32 {
+  top(run(Prog::Dup(Prog::Mul(Prog::Lit(3, Prog::Add(Prog::End())))), Stack::Cons(x, Stack::Nil())))
+}
+
+pub fn k() -> N32 {
+  top(run(Prog::Lit(2, Prog::Lit(3, Prog::Lit(4, Prog::Mul(Prog::Add(Prog::End()))))), Stack::Nil()))
+}
+
+pub fn main(&io: &IO) {
+  let x = match io.read_char() { Some(c) { c as N32 } None() { 0 } };
+  io.println("{f(x)} {k()}");
+}
