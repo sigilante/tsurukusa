@@ -202,3 +202,8 @@ the main line.
 ## Order
 
 Rung 1 is done (stage 1). Next: the rung-2 spike, then a decision on climbing further.
+
+Status, 2026-12-04: rung-2 steps 1 and 2 done on branch `rung2` (spike/rung2/README.md). A
+prototype `mix`, in Python, specializes a toy interpreter to FIB with a residual equal to FIB
+(350,330 interactions, as compiled directly). Open: generalization, `mix` in L0, and the
+rung-1 interpreter as the subject.
