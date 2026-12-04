@@ -30,6 +30,8 @@ the bootstrap fixpoint.
 - Net names live in our own namespace, `tsk:`.
 - One lowering table, in `tsk.fs`, is the only code that spells IVM agents (`ivm:x`,
   `ivm:y`, …) or the IVM host's extrinsics (`vi:n32:add`, `root:io:print_char`, …).
+- Every rung's compiler is kept in `stages/N/` (source, compiled fixpoint, seed), and each
+  stage must build the next (`tests/stages.sh`, stages/README.md).
 
 ## Rung 0: written by hand (done)
 

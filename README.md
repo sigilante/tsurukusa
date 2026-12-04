@@ -17,6 +17,7 @@ ivm run --no-stats boot/tsk.iv < tsk.fs | cmp - boot/tsk.iv   # the fixpoint
 (cat tests/fib.fs; echo RUN) | ivm run --no-stats boot/tsk.iv  # interpret instead of compile
 VINE=vine IVM=ivm tests/run.sh                            # golden tests (through the seed)
 VINE=vine IVM=ivm tests/boot.sh                           # the bootstrap, checked
+VINE=vine IVM=ivm tests/stages.sh                         # every kept compiler, and each builds the next
 ```
 
 `seed/tsk0.vi`, written in Vine, compiled `tsk.fs` the first time and is kept so that the
