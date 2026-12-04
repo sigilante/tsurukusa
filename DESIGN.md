@@ -161,6 +161,28 @@ Nested `IF`s nest naturally. The output is written strictly in order and nothing
 memory. The compiler threads only a counter for fresh names, the dictionary, and a stack of
 pending fragment endings. Vine's own output has this shape (`main#4`, `main#5`).
 
+### Dependencies: the IVM, not Vine
+
+*Neal, 2026-12-04: like vine-aviary's `ski:` system, tsurukusa builds its own namespace on
+top of `iv:`/`ivm:`, and does not rely on Vine, which evolves independently.*
+
+What the compiled output depends on today:
+
+| Dependency | Where it comes from | Status |
+|---|---|---|
+| `ivm:x`, `ivm:y`, `ivm:eraser`, `ivm:graft`, `ivm:branch`, `ivm:ext:merge/split` | the IVM's own agents | intended |
+| `iv:main` as the entry point | `ivm run` | intended |
+| `vi:n32:add` etc., `root:io:print_char`, `root:io:read_char` | extrinsics the IVM host registers, under Vine-flavoured names | **to confine to one lowering table** |
+| net names `:t::w3` | a local name in Ivy's syntax | **to move into `tsk:`** (`ivm` accepts `tsk:sq`; checked 2026-12-04) |
+| `seed/tsk0.vi` | Vine | scaffolding only; `boot/tsk.iv` no longer needs it |
+| Vine's optimizer (S2) | Vine | an experiment, not a dependency |
+
+The plan, folded into rung 1: the compiler's wire domain writes nets of a `tsk:` interaction
+system (`tsk:dup`, `tsk:drop`, `tsk:add`, `tsk:if[...]`, `tsk:call[...]`, …) with net names in
+`tsk:`. One table lowers `tsk:` to `ivm:`, as `ski:` lowers, and it is the only place that
+names IVM host extrinsics. A Vine rename then costs one table edit, and `tsk:` nets stay
+readable, and runnable by `inets`, on their own.
+
 ## Bootstrapping without Python
 
 The question from 2026-12-04: what would it take for this Forth to bootstrap itself onto the
