@@ -8,12 +8,25 @@ Scaffolding, like the Vine seed: it settles the algorithm before mix is written 
 specializes word ENTRY of PROGRAM, whose top NDYN inputs are dynamic (unknown until run
 time), and writes the residual L0 program: one word per specialized call, plus nothing else.
 
-Abstract values: ('S', n) a static number; ('P', a, b) a static pair of abstract values;
+    mix.py PROGRAM.fs MAIN 0 INPUT
+
+specializes MAIN with INPUT as the first, static, part of its input: KEY returns INPUT's
+characters at specialization time, and is residual once INPUT is used up.
+
+Abstract values: ('S', n) a static number; ('C', n) a static number computed inside a
+dynamic IF (a candidate counter); ('P', a, b) a static pair of abstract values;
 ('V', v) a dynamic value, held in residual stack slot v.
 
 Policy:
 - Every call is unfolded, unless the same (word, static skeleton of its inputs) is already
   being unfolded: then that key becomes a residual word ("memo"), and the run restarts.
+- Generalization: recursion under static control is unfolded; it ends by itself. When a
+  call is reached through a dynamic IF from an ancestor call of the same word whose static
+  data has the same structure, and the two differ only in numbers computed inside dynamic
+  IFs ('C'), those numbers are made dynamic and the generalized key becomes a residual
+  word. Numbers from the program (literals, and whatever static code computed outside
+  dynamic IFs, such as a parser's output) are never generalized, so the interpreted
+  program's text stays static.
 - An IF on a dynamic flag becomes a residual IF. Each arm is specialized together with the
   rest of the current word's body, and the two are joined at the word's end: static values
   that differ are lifted to dynamic ones.
@@ -28,6 +41,7 @@ import itertools
 PRIMS = {'DUP', 'DROP', 'SWAP', 'OVER', 'ROT', '+', '-', '*', '=', '<', '/MOD',
          'PAIR', 'UNPAIR', 'KEY', 'EMIT'}
 M32 = 0xFFFFFFFF
+NUM = ('S', 'C')
 
 
 # ---------------------------------------------------------------- parsing
@@ -116,12 +130,27 @@ def parse(src):
 
 # ---------------------------------------------------------------- abstract values
 
+_skel = {}
+_shape = {}
+
+
 def skel(v):
-    if v[0] == 'S':
+    """v with its dynamic leaves forgotten. A fully static value is returned as itself, so
+    keys share structure and compare by identity where they can."""
+    if v[0] in NUM:
         return v
-    if v[0] == 'P':
-        return ('P', skel(v[1]), skel(v[2]))
-    return ('V',)
+    if v[0] == 'V':
+        return VSK
+    hit = _skel.get(id(v))
+    if hit is not None and hit[0] is v:
+        return hit[1]
+    a, b = skel(v[1]), skel(v[2])
+    r = v if (a is v[1] and b is v[2]) else ('P', a, b)
+    _skel[id(v)] = (v, r)
+    return r
+
+
+VSK = ('V',)
 
 
 def leaves(v, out):
@@ -135,7 +164,7 @@ def leaves(v, out):
 
 
 def instantiate(sk, fresh):
-    if sk[0] == 'S':
+    if sk[0] in NUM:
         return sk
     if sk[0] == 'P':
         return ('P', instantiate(sk[1], fresh), instantiate(sk[2], fresh))
@@ -148,6 +177,73 @@ def join_skel(a, b):
     if a[0] == 'P' and b[0] == 'P':
         return ('P', join_skel(a[1], b[1]), join_skel(a[2], b[2]))
     return ('V',)
+
+
+_norm = {}
+
+
+def norm(sk):
+    """A skeleton's identity: static numbers compared by value, whatever their origin."""
+    if sk[0] == 'C':
+        return ('S', sk[1])
+    if sk[0] != 'P':
+        return sk
+    hit = _norm.get(id(sk))
+    if hit is not None and hit[0] is sk:
+        return hit[1]
+    a, b = norm(sk[1]), norm(sk[2])
+    r = sk if (a is sk[1] and b is sk[2]) else ('P', a, b)
+    _norm[id(sk)] = (sk, r)
+    return r
+
+
+def norm_key(key):
+    return (key[0], tuple(norm(s) for s in key[1]), key[2])
+
+
+def shape_of(sk):
+    if sk[0] in NUM:
+        return '#'
+    if sk[0] == 'V':
+        return 'V'
+    hit = _shape.get(id(sk))
+    if hit is not None and hit[0] is sk:
+        return hit[1]
+    r = ('P', shape_of(sk[1]), shape_of(sk[2]))
+    _shape[id(sk)] = (sk, r)
+    return r
+
+
+def msg(a, k):
+    """Generalize k against its ancestor a (same shape): numbers that differ become dynamic
+    if they are counters ('C'). None if a number from the program differs."""
+    if a[0] in NUM:
+        if a[1] == k[1]:
+            return ('S', k[1])
+        return VSK if 'C' in (a[0], k[0]) else None
+    if a[0] == 'P':
+        l, r = msg(a[1], k[1]), msg(a[2], k[2])
+        return None if l is None or r is None else ('P', l, r)
+    return VSK
+
+
+def matches(g, k):
+    """Does memo skeleton g cover call skeleton k (g's dynamic parts may be static in k)?"""
+    if g[0] == 'V':
+        return True
+    if g[0] in NUM:
+        return k[0] in NUM and k[1] == g[1]
+    return k[0] == 'P' and matches(g[1], k[1]) and matches(g[2], k[2])
+
+
+def call_reqs(v, g, out):
+    """The residual arguments for value v passed as memo skeleton g."""
+    if g[0] == 'V':
+        out.append(('lit', v[1]) if v[0] in NUM else ('var', v[1]) if v[0] == 'V' else ('build', v))
+    elif g[0] == 'P':
+        call_reqs(v[1], g[1], out)
+        call_reqs(v[2], g[2], out)
+    return out
 
 
 class Restart(Exception):
@@ -194,11 +290,11 @@ def pick(d):
 class State:
     """The abstract host stack, the residual stack (slot names, bottom first), and code."""
 
-    def __init__(self, ast, res, code):
-        self.ast, self.res, self.code = ast, res, code
+    def __init__(self, ast, res, code, inp):
+        self.ast, self.res, self.code, self.inp = ast, res, code, inp
 
     def copy(self):
-        return State(list(self.ast), list(self.res), list(self.code))
+        return State(list(self.ast), list(self.res), list(self.code), self.inp)
 
     def refs(self, extra=()):
         c = {}
@@ -263,7 +359,7 @@ class State:
 
         def build(p):
             nonlocal placed
-            if p[0] == 'S':
+            if p[0] in NUM:
                 one(('lit', p[1]))
             elif p[0] == 'V':
                 one(('var', p[1]))
@@ -282,14 +378,16 @@ class State:
 
 
 def req_of(v):
-    return ('lit', v[1]) if v[0] == 'S' else ('var', v[1]) if v[0] == 'V' else ('build', v)
+    return ('lit', v[1]) if v[0] in NUM else ('var', v[1]) if v[0] == 'V' else ('build', v)
 
 
 # ---------------------------------------------------------------- the specializer
 
 class Mix:
-    def __init__(self, words):
+    def __init__(self, words, inp=''):
         self.words = words
+        self.input = inp
+        self.dyn = 0           # how many dynamic IFs we are inside
         self.memo = set()      # keys that become residual words
         self.shapes = {}       # key -> out skeleton (list), learned by iteration
         self.names = {}        # key -> residual word name
@@ -297,6 +395,7 @@ class Mix:
         self.fresh = itertools.count()
         self.unfolding = []
         self.saw_bottom = False
+        self.generalized = 0
 
     def name_of(self, key):
         if key not in self.names:
@@ -308,12 +407,14 @@ class Mix:
         w = self.words[key[0]]
         args = [instantiate(sk, self.fresh) for sk in key[1]]
         params = [x for a in args for x in leaves(a, [])]
-        st = State(args, list(params), [])
-        self.unfolding.append(key)
+        st = State(args, list(params), [], key[2])
+        self.unfolding.append((key, self.dyn))
         try:
             st = self.seq(w.body, st, 0, w.outs)
         finally:
             self.unfolding.pop()
+        if key != self.root and st.inp != key[2]:
+            raise SystemExit(f'{key[0]}: a residual word reads static input')
         outs = st.ast
         shape = [skel(o) for o in outs]
         old = self.shapes.get(key)
@@ -353,7 +454,7 @@ class Mix:
         reqs = []
 
         def go(v, sk):
-            if sk[0] == 'S':
+            if sk[0] in NUM:
                 return
             if sk[0] == 'P' and v[0] == 'P':
                 go(v[1], sk[1])
@@ -380,7 +481,7 @@ class Mix:
             elif kind == 'if':
                 f = st.ast.pop()
                 rest = items[idx + 1:]
-                if f[0] == 'S':
+                if f[0] in NUM:
                     return self.seq((it[1] if f[1] else it[2]) + rest, st, base, outs)
                 n = st.place([req_of(f)], self.fresh)
                 st.consume(n)
@@ -392,13 +493,19 @@ class Mix:
 
     def dyn_if(self, then, els, st, base, outs):
         arms = []
-        for arm in (then, els):
-            try:
-                arms.append(self.seq(arm, st.copy(), base, outs))
-            except Bottom:
-                arms.append(None)
-                self.saw_bottom = True
+        self.dyn += 1
+        try:
+            for arm in (then, els):
+                try:
+                    arms.append(self.seq(arm, st.copy(), base, outs))
+                except Bottom:
+                    arms.append(None)
+                    self.saw_bottom = True
+        finally:
+            self.dyn -= 1
         a, b = arms
+        if a is not None and b is not None and a.inp != b.inp:
+            raise SystemExit('the arms of a dynamic IF read different amounts of static input')
         if a is None and b is None:
             raise Bottom()
         if a is None or b is None:
@@ -416,7 +523,7 @@ class Mix:
         it = iter(jv)
 
         def inst(sk):
-            if sk[0] == 'S':
+            if sk[0] in NUM:
                 return sk
             if sk[0] == 'P':
                 return ('P', inst(sk[1]), inst(sk[2]))
@@ -424,7 +531,7 @@ class Mix:
         outv = [inst(sk) for sk in shape]
         k = len(st.code)
         code = st.code + ['IF'] + a.code[k:] + ['ELSE'] + b.code[k:] + ['THEN']
-        return State(list(beneath) + outv, keep + jv, code)
+        return State(list(beneath) + outv, keep + jv, code, a.inp)
 
     def prim(self, p, st):
         a = st.ast
@@ -452,19 +559,24 @@ class Mix:
         elif p in ('+', '-', '*', '=', '<', '/MOD'):
             y = a.pop()
             x = a.pop()
-            if x[0] == 'S' and y[0] == 'S':
+            if x[0] in NUM and y[0] in NUM:
                 u, v = x[1], y[1]
                 if p == '/MOD':
-                    a.extend([('S', u % v), ('S', u // v)])
+                    t = 'C' if self.dyn else 'S'
+                    a.extend([(t, u % v), (t, u // v)])
                 else:
                     r = {'+': u + v, '-': u - v, '*': u * v, '=': int(u == v), '<': int(u < v)}[p]
-                    a.append(('S', r & M32))
+                    a.append(('C' if self.dyn else 'S', r & M32))
             else:
                 self.residual(st, [x, y], p, 2 if p == '/MOD' else 1)
         elif p == 'EMIT':
             self.residual(st, [a.pop()], 'EMIT', 0)
         elif p == 'KEY':
-            self.residual(st, [], 'KEY', 1)
+            if st.inp < len(self.input):
+                a.append(('S', ord(self.input[st.inp])))
+                st.inp += 1
+            else:
+                self.residual(st, [], 'KEY', 1)
 
     def residual(self, st, operands, tok, nout):
         n = st.place([req_of(x) for x in operands], self.fresh)
@@ -476,31 +588,55 @@ class Mix:
             st.ast.append(('V', v))
         st.gc()
 
+    def find_memo(self, key):
+        n = norm_key(key)
+        if n in self.memo:
+            return n
+        cands = [g for g in self.memo if g[0] == key[0] and g[2] == key[2]
+                 and len(g[1]) == len(key[1])
+                 and all(matches(a, b) for a, b in zip(g[1], key[1]))]
+        return cands[0] if cands else None
+
     def call(self, name, st):
         w = self.words[name]
         args = st.ast[len(st.ast) - w.ins:]
-        key = (name, tuple(skel(x) for x in args))
-        if key in self.memo:
-            self.wanted.add(key)
-            if key not in self.shapes:
+        key = (name, tuple(skel(x) for x in args), st.inp)
+        g = self.find_memo(key)
+        if g is not None:
+            self.wanted.add(g)
+            if g not in self.shapes:
                 raise Bottom()
             del st.ast[len(st.ast) - w.ins:]
-            reqs = [('var', x) for a in args for x in leaves(a, [])]
+            reqs = []
+            for a, sk in zip(args, g[1]):
+                call_reqs(a, sk, reqs)
             n = st.place(reqs, self.fresh)
-            st.emit(self.name_of(key))
+            st.emit(self.name_of(g))
             st.consume(n)
-            self.wanted.add(key)
-            for sk in self.shapes[key]:
-                v = self.inst_out(sk, st)
-                st.ast.append(v)
+            for sk in self.shapes[g]:
+                st.ast.append(self.inst_out(sk, st))
             st.gc()
             return
-        if key in self.unfolding:
-            self.memo.add(key)
+        nk = norm_key(key)
+        same = [(u, d) for u, d in self.unfolding if u[0] == name and u[2] == key[2]]
+        if any(norm_key(u) == nk for u, _ in same):
+            self.memo.add(nk)
             raise Restart()
-        if len(self.unfolding) > 300:
+        ks = None
+        for u, d in reversed(same):
+            if d >= self.dyn:
+                continue
+            ks = ks or tuple(map(shape_of, key[1]))
+            if tuple(map(shape_of, u[1])) != ks:
+                continue
+            gen = [msg(a, b) for a, b in zip(u[1], key[1])]
+            if all(x is not None for x in gen):
+                self.memo.add((name, tuple(gen), key[2]))
+                self.generalized += 1
+                raise Restart()
+        if len(self.unfolding) > 20000:
             raise SystemExit('unfolding too deep: generalization needed')
-        self.unfolding.append(key)
+        self.unfolding.append((key, self.dyn))
         try:
             base = len(st.ast) - w.ins
             st2 = self.seq(w.body, st, base, w.outs)
@@ -509,7 +645,7 @@ class Mix:
         st.ast, st.res, st.code = st2.ast, st2.res, st2.code
 
     def inst_out(self, sk, st):
-        if sk[0] == 'S':
+        if sk[0] in NUM:
             return sk
         if sk[0] == 'P':
             return ('P', self.inst_out(sk[1], st), self.inst_out(sk[2], st))
@@ -521,7 +657,8 @@ class Mix:
     def run(self, entry, ndyn):
         w = self.words[entry]
         assert ndyn == w.ins, 'spike: all of ENTRY\'s inputs are dynamic'
-        root = (entry, tuple(('V',) for _ in range(ndyn)))
+        root = (entry, tuple(('V',) for _ in range(ndyn)), 0)
+        self.root = root
         self.memo.add(root)
         for it in range(100):
             self.changed = False
@@ -558,10 +695,10 @@ def render(mix, root):
 
 
 def main():
-    sys.setrecursionlimit(200000)
     src = open(sys.argv[1]).read()
     entry, ndyn = sys.argv[2], int(sys.argv[3])
-    mix = Mix(parse(src))
+    inp = open(sys.argv[4]).read() if len(sys.argv) > 4 else ''
+    mix = Mix(parse(src), inp)
     root, iters = mix.run(entry, ndyn)
     # residual words may call each other in any order: declare them first
     for name in mix.defs:
@@ -570,8 +707,13 @@ def main():
         print(f'DEFER {name} ( {eff} )')
     for line in render(mix, root):
         print(line)
-    print(f'\\ mix: {iters + 1} passes, {len(mix.memo)} memo keys', file=sys.stderr)
+    print(f'\\ mix: {iters + 1} passes, {len(mix.memo)} memo keys, {mix.generalized} generalizations', file=sys.stderr)
 
 
 if __name__ == '__main__':
-    main()
+    import threading
+    sys.setrecursionlimit(1000000)
+    threading.stack_size(1 << 29)
+    t = threading.Thread(target=main)
+    t.start()
+    t.join()

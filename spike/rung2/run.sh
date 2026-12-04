@@ -15,8 +15,8 @@ count() {
   echo "$out $(awk '/Total/ {print $2}' "$1.stats")"
 }
 printf '%-8s | %-22s | %-24s | %s\n' case direct toy residual
-for c in fib evenodd sumsq rotover counter; do
-  f=cases/$c.fs; n=20; [ $c = counter ] && n=7
+for c in fib evenodd sumsq rotover counter counters twins; do
+  f=cases/$c.fs; n=20; case $c in counter|counters|twins) n=7;; esac
   { cat "$f"; echo ": MAIN ( -- ) $n E 10 EMIT ;"; } > out/$c-direct.fs
   { cat toyi.fs; python3 quote.py "$f" E | sed "s/: MAIN ( -- ) 20 GO/: MAIN ( -- ) $n GO/"; } > out/$c-toy.fs
   d=$(count out/$c-direct.fs); t=$(count out/$c-toy.fs)
