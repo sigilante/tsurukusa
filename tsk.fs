@@ -17,7 +17,8 @@
 \ fragment's outputs, its name, how it ends, and the items still to compile. A name is a
 \ list of segments ( kind . n ), last first, printed as tsk:w3::t5. An end is ( 0 . 0 ),
 \ deliver to the outputs, or ( 1 . name ), graft that continuation.
-\ Interpreter state. N = ( stack . ( dict . items ) ), the stack holding values.
+\ Interpreter state. N = ( stack . ( defs . items ) ), the stack holding values; defs holds the
+\ bodies, the dictionary only names and effects.
 \ Dictionary entries: ( name . ( id . ( ins . ( outs . body ) ) ) ).
 
 \ ---- Stack and logic ----
@@ -33,7 +34,8 @@
 : NIL ( -- l ) 0 0 PAIR 0 SWAP PAIR ;
 : CONS ( h t -- l ) PAIR 1 SWAP PAIR ;
 : SPLIT ( l -- p g ) UNPAIR SWAP ;
-: NIL? ( l -- l f ) DUP SPLIT NIP 0= ;
+\ Tests the tag only: DUP of the list would copy all of it.
+: NIL? ( l -- l f ) UNPAIR OVER 0= -ROT PAIR SWAP ;
 : UNCONS ( l -- h t ) SPLIT DROP UNPAIR ;
 : STR= ( a b -- f )
   SPLIT ROT SPLIT ROT
@@ -108,6 +110,21 @@
 : DQ ( acc -- acc ) KEY DUP 34 = OVER 4294967295 = OR IF DROP ELSE SWAP CONS DQ THEN ;
 : DOTQ-TEXT ( -- chars ) NIL DQ REV ;
 
+\ Field getters that copy only the field, not the record: H@ reads the head of a pair, each
+\ Tk@ the field k places further in, TLk@ the tail after k fields.
+: H@ ( X -- X a ) UNPAIR OVER -ROT PAIR SWAP ;
+: T1@ ( X -- X v ) UNPAIR H@ -ROT PAIR SWAP ;
+: T2@ ( X -- X v ) UNPAIR T1@ -ROT PAIR SWAP ;
+: T3@ ( X -- X v ) UNPAIR T2@ -ROT PAIR SWAP ;
+: T4@ ( X -- X v ) UNPAIR T3@ -ROT PAIR SWAP ;
+: T5@ ( X -- X v ) UNPAIR T4@ -ROT PAIR SWAP ;
+: TL1@ ( X -- X v ) UNPAIR DUP -ROT PAIR SWAP ;
+: TL2@ ( X -- X v ) UNPAIR TL1@ -ROT PAIR SWAP ;
+: TL3@ ( X -- X v ) UNPAIR TL2@ -ROT PAIR SWAP ;
+: TL4@ ( X -- X v ) UNPAIR TL3@ -ROT PAIR SWAP ;
+: TL5@ ( X -- X v ) UNPAIR TL4@ -ROT PAIR SWAP ;
+: TL6@ ( X -- X v ) UNPAIR TL5@ -ROT PAIR SWAP ;
+
 \ ---- Dictionary ----
 
 : ID-OF ( e -- id ) UNPAIR NIP UNPAIR DROP ;
@@ -120,13 +137,13 @@
 \ The latest entry named tok.
 : FIND ( tok d -- e f )
   NIL? IF DROP DROP 0 0
-  ELSE UNCONS ROT ROT DUP UNPAIR DROP ROT DUP ROT STR=
+  ELSE UNCONS ROT ROT H@ ROT DUP ROT STR=
     IF DROP NIP 1 ELSE SWAP DROP SWAP FIND THEN
   THEN ;
 \ The latest entry with this id (a definition comes after its DEFER).
 : FIND-ID ( id d -- e f )
   NIL? IF DROP DROP 0 0
-  ELSE UNCONS ROT ROT DUP ID-OF ROT DUP ROT =
+  ELSE UNCONS ROT ROT T1@ ROT DUP ROT =
     IF DROP NIP 1 ELSE SWAP DROP SWAP FIND-ID THEN
   THEN ;
 
@@ -256,13 +273,13 @@ DEFER EVAL ( S mode -- S )
 : EMIT-BR ( C -- C s ) POP SWAP FRESH@ ROT OVER .NE-LINE SWAP 2 BUMP SWAP DUP ROT SWAP .BR-LINE SWAP 1 + ;
 
 \ F = ( name . ( end . ( s . ( d . ( then . ( else . rest ) ) ) ) ) ).
-: F-NAME ( F -- F x ) DUP UNPAIR DROP ;
-: F-END ( F -- F x ) DUP UNPAIR NIP UNPAIR DROP ;
-: F-S ( F -- F x ) DUP UNPAIR NIP UNPAIR NIP UNPAIR DROP ;
-: F-D ( F -- F x ) DUP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR DROP ;
-: F-THEN ( F -- F x ) DUP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR DROP ;
-: F-ELSE ( F -- F x ) DUP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR DROP ;
-: F-REST ( F -- F x ) DUP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR NIP ;
+: F-NAME ( F -- F x ) H@ ;
+: F-END ( F -- F x ) T1@ ;
+: F-S ( F -- F x ) T2@ ;
+: F-D ( F -- F x ) T3@ ;
+: F-THEN ( F -- F x ) T4@ ;
+: F-ELSE ( F -- F x ) T5@ ;
+: F-REST ( F -- F x ) TL6@ ;
 : SUBN ( F k -- F n ) SWAP F-S ROT SWAP PAIR SWAP F-NAME ROT SWAP CONS ;
 : TR-OF ( R -- TR ) UNPAIR SWAP UNPAIR ROT PAIR PAIR ;
 \ An arm of kind k (116 THEN, 101 ELSE): P = ( name . ( end . items ) ), and d.
@@ -407,9 +424,10 @@ DEFER PSEQ ( A -- A items term )
   NEXT OVER UNPAIR NIP OVER SWAP FIND
   IF ID-OF ELSE DROP ROT DUP 1 + -ROT PAIR ROT SWAP UNPAIR THEN
   NEXT DROP 0 0 0 EFFECT NIL PAIR PAIR PAIR PAIR DUP -ROT ADD-DICT SWAP ;
-\ A definition: its head, then its body, entered again with the body and kept in defs.
+\ A definition: its head, then its body. The entry with its body goes only into defs: the
+\ dictionary, which every lookup copies, holds names and effects, never bodies.
 : DEF ( defs nid A -- defs nid A )
-  HEAD SWAP PSEQ DROP ROT SWAP SET-BODY DUP -ROT ADD-DICT PAIR ROT SWAP UNPAIR -ROT SWAP CONS -ROT ;
+  HEAD SWAP PSEQ DROP ROT SWAP SET-BODY SWAP PAIR ROT SWAP UNPAIR -ROT SWAP CONS -ROT ;
 : RUNFLAG ( mode defs nid A -- mode defs nid A ) PAIR PAIR NIP 1 SWAP UNPAIR UNPAIR ;
 \ RUN ends the source and selects the interpreter; what follows it is the program's input.
 : PTOP ( mode defs nid A -- mode defs nid A )
@@ -432,6 +450,6 @@ DEFER PSEQ ( A -- A items term )
   ELSE DROP ." // error: no MAIN" NL
   THEN ;
 : COMPILE-ALL ( defs A -- ) SWAP REV CDEFS .MAIN ;
-: RUN-MAIN ( defs A -- ) NIP UNPAIR NIP S-MAIN OVER FIND DROP BODY-OF PAIR NIL SWAP PAIR 0 EVAL DROP ;
+: RUN-MAIN ( defs A -- ) DROP S-MAIN OVER FIND DROP BODY-OF PAIR NIL SWAP PAIR 0 EVAL DROP ;
 
 : MAIN ( -- ) 0 NIL 0 0 NIL PAIR PTOP NIP ROT IF RUN-MAIN ELSE COMPILE-ALL THEN ;
