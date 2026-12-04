@@ -115,16 +115,18 @@ What `tests/boot.sh` checks, and all of it holds:
 - **Refusal.** On every program the seed refuses, except those marked seed-only, `boot/tsk.iv`
   writes exactly the seed's output, and interpreter mode runs nothing.
 
-Two further checks, run by hand on the build before the checking pass was added (commit
-e99189d; not rerun since):
+Two further checks, run by hand rather than in CI:
 
-- The interpreter, running the compiler (`tsk.fs`) on `fib.fs`, writes the seed's output
-  (740M interactions, 10.8 s).
 - The interpreter, running the compiler on the compiler's own source, writes `boot/tsk.iv`
-  byte for byte. That is about 126 billion interactions in 30.5 minutes at 69M a second,
-  with a 16 MB heap. So the interpreted compiler, too, sits at the fixpoint.
+  byte for byte (commit 032935e, which has the checking pass; `tsk.fs` and `boot/tsk.iv` are
+  unchanged since). That took 206.5 billion interactions in 81.7 minutes at 42M a second,
+  with a 2.3 MB heap. So the interpreted compiler, too, sits at the fixpoint. Before the
+  checking pass (commit e99189d) the same run took about 126 billion interactions.
+- The interpreter, running the compiler (`tsk.fs`) on `fib.fs`, writes the seed's output
+  (740M interactions, 10.8 s). This was run at e99189d, before the checking pass, and not
+  rerun since.
 
-Self-compilation by `boot/tsk.iv` costs 114.3M interactions and 1.7 s (`ivm run -d`), with
+Self-compilation by `boot/tsk.iv` costs 114.2M interactions and 1.7 s (`ivm run -d`), with
 depth 19.0M and breadth 6. That is 1.7× less than rung 0's 196M. Without the checking pass it
 was 79.8M (2.5× less); checking costs about 40%.
 
