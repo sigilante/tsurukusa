@@ -7,6 +7,7 @@
 set -u
 IVM=${IVM:-ivm}
 VINE=${VINE:-}
+command -v "$IVM" >/dev/null 2>&1 || { echo "FAIL $IVM not found (set IVM)"; exit 1; }
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'command rm -rf "$tmp"' EXIT

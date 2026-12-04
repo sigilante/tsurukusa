@@ -1,7 +1,9 @@
 # tsurukusa: a Forth that compiles to nets
 
-*Design draft, 2026-12-04. Nothing is built yet except the hand-run checks marked "run".
-Ideas from a Poet consultation are credited where used; the rest are open.*
+*Design, 2026-12-04. Written as a draft before anything was built; the spikes table and the
+Results sections record what has since been built and measured. Numbers in S5b/S5c are stage 0's
+(`stages/0/`); rung 1's are in LADDER.md. Ideas from a Poet consultation are credited where
+used; the rest are open.*
 
 ## The idea
 
@@ -95,17 +97,34 @@ smallest Forth in which its own compiler can be written.*
 
 A merge's principal port takes its first operand, so `a b -` is a − b (checked in S1).
 
-### Syntax the compiler recognizes (8)
+### Syntax the compiler recognizes
 
 - `: NAME ( a b -- c ) … ;` defines a word. The effect comment is **required**: the compiler
   counts the names on each side, and from then on it only checks effects, never infers them.
   Recursion is therefore free.
+- `DEFER NAME ( a -- b )` declares a word to be defined later, for mutual recursion.
+- `( … )` inside a body is a comment.
 - `IF … ELSE … THEN`, and `IF … THEN`. Any nonzero flag is true. Both arms must leave the
   same depth.
 - `." text"` expands to one `EMIT` per character.
 - `\` starts a comment that runs to the end of the line.
 - Number literals are decimal and become `ivm:n32#k`.
 - The program is the word `MAIN ( -- )`.
+- `RUN` at the top level (rung 1, `tsk.fs` only) ends the source and interprets `MAIN`
+  instead of compiling; the rest of stdin is the program's input.
+
+**Checking and refusal.** Both compilers check every body against the effects: a pop from an
+empty stack (underflow), `IF` arms that leave different depths, a word that leaves a depth
+other than its effect's outputs, an unknown word, a token outside a definition, and a missing
+`MAIN`. Each error is printed as a `// error:` line, and a program with errors is refused:
+no net is written (so `ivm run` on the output stops with "missing main"), and in interpreter
+mode nothing runs. `tsk.fs` reports exactly the seed's lines. Only the seed diagnoses broken
+structure: a definition without `(`, an `IF` without `THEN`, a word that ends without `;`.
+
+Known differences between the seed and `tsk.fs`, both open: a literal above 4294967295 is
+passed through as text by the seed (and `ivm` then fails on it), and wrapped modulo 2^32 by
+`tsk.fs`; and the seed accepts `.""` written without a space, where `tsk.fs` reports an
+unknown word.
 
 Everything else is defined in L0, in a prelude: `NIP TUCK 2DUP 0= -ROT`, lists, strings and
 association lists.
@@ -172,9 +191,10 @@ What the compiled output depends on today:
 |---|---|---|
 | `ivm:x`, `ivm:y`, `ivm:eraser`, `ivm:graft`, `ivm:branch`, `ivm:ext:merge/split` | the IVM's own agents | intended |
 | `iv:main` as the entry point | `ivm run` | intended |
-| `vi:n32:add` etc., `root:io:print_char`, `root:io:read_char` | extrinsics the IVM host registers, under Vine-flavoured names | **to confine to one lowering table** |
-| net names `:t::w3` | a local name in Ivy's syntax | **to move into `tsk:`** (`ivm` accepts `tsk:sq`; checked 2026-12-04) |
+| `vi:n32:add` etc., `root:io:print_char`, `root:io:read_char` | extrinsics the IVM host registers, under Vine-flavoured names | done in rung 1: the prefixes are spelled only in the lowering table (the op suffixes `add`, `rem`, `ne`, … and `iv:main` are spelled where they are used) |
+| net names `tsk:w3` | our namespace (`ivm` accepts `tsk:sq`; checked 2026-12-04) | done in rung 1 (stage 0 used `:t::w3`) |
 | `seed/tsk0.vi` | Vine | scaffolding only; `boot/tsk.iv` no longer needs it |
+| the `ivm` binary | built from VineLang/vine | remains: it is the machine |
 | Vine's optimizer (S2) | Vine | an experiment, not a dependency |
 
 The plan, folded into rung 1: the compiler's wire domain writes nets of a `tsk:` interaction
@@ -195,7 +215,7 @@ flowchart LR
     seed["seed<br/>(stage 0)"] -->|runs| c1["tsk.fs on the seed"]
     c1 -->|compiles tsk.fs| iv1["tsk.iv"]
     iv1 -->|"ivm run, compiles tsk.fs"| iv2["tsk.iv again"]
-    iv2 --> check{"identical,<br/>up to wire names?"}
+    iv2 --> check{"identical,<br/>byte for byte?"}
 ```
 
 - **Stage 1, `tsk.fs`.** The compiler is written in static Forth. Its state is one
@@ -206,8 +226,8 @@ flowchart LR
 - **Stage 2, `tsk.iv`.** The compiler compiled by itself. It runs directly on `ivm`, reading
   Forth on stdin and writing Hedera on stdout. It is committed to the repository as the boot
   artifact. Unlike a binary stage0, it is text that a person can audit.
-- **Fixpoint.** `tsk.iv` compiling `tsk.fs` must reproduce `tsk.iv`, up to the renaming of
-  wires.
+- **Fixpoint.** `tsk.iv` compiling `tsk.fs` must reproduce `tsk.iv`. (Planned as "up to the
+  renaming of wires"; it holds byte for byte.)
 
 **Compiling by running** (Poet; Futamura's first projection, tagless-final style). The same
 evaluator serves two dictionaries:
@@ -215,8 +235,9 @@ evaluator serves two dictionaries:
 - In the *wire* dictionary, values are wire names. `+` writes `ivm:ext:merge[vi:n32:add](a b)`
   and pushes the name of its output, `DUP` writes an `ivm:y`, and `DROP` writes an eraser.
 
-A stack underflow is a compile-time error, so checking stack effects comes free. An
-interpreter therefore becomes a compiler by swapping dictionaries, and the seed only needs
+In the wire dictionary a stack underflow is found at compile time, so checking stack effects
+is cheap. (As built, `tsk.fs` checks in a separate pass over each parsed body; see "Checking
+and refusal".) An interpreter therefore becomes a compiler by swapping dictionaries, and the seed only needs
 to be an *interpreter*.
 
 **The seed.** Three candidates:
@@ -298,7 +319,11 @@ So Futamura's first projection works with a tool we already have: **a Forth inte
 written in Vine, plus Vine's optimizer, is a Forth compiler.** This changes the seed question
 (see below).
 
-### S5b and S5c: the compiler in L0, and the fixpoint (`tsk.fs`, `boot/tsk.iv`)
+### S5b and S5c: the compiler in L0, and the fixpoint (stage 0, now `stages/0/`)
+
+*Everything in this section describes stage 0 (commit 2c2fee2), kept as `stages/0/`. Rung 1
+replaced `tsk.fs` and `boot/tsk.iv` at the top level; see LADDER.md. Stage 0 did not check
+stack effects: on a bad program it wrote a net without a message, except for unknown words.*
 
 `tsk.fs` is the L0 compiler written in L0: about 330 lines and 150 words, with no other
 language involved. It reads source with `KEY` and writes Hedera with `EMIT`, emitting as it
@@ -352,7 +377,8 @@ Programs that must run, with their output checked against golden files:
 - `fib`: FIB and a recursive decimal `.`;
 - `cat`: stdin to stdout, using `KEY`/`EMIT` and the end-of-input value;
 - `nested`: `IF`s nested in both arms, and an `IF` without `ELSE`;
-- `strings`: lists built from `PAIR`, a recursive `STR=`, and `."`.
+- `strings`: lists built from `PAIR`, a recursive `STR=`, and `."`;
+- `defer`: mutual recursion through `DEFER`.
 
 Programs the seed must refuse, each with its message:
 - the wrong stack effect;

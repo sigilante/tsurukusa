@@ -25,11 +25,15 @@ the bootstrap fixpoint.
 
 ## Constraints
 
-- Nothing depends on Vine: no `vi:` agents, no Vine compiler, no Vine optimizer (DESIGN.md,
-  "Dependencies: the IVM, not Vine").
+- Nothing depends on Vine's language: no `vi:` agents, no Vine compiler at run time, no Vine
+  optimizer (DESIGN.md, "Dependencies: the IVM, not Vine"). What remains is the machine: the
+  `ivm` binary, built from VineLang/vine, and its host extrinsics, whose names carry Vine
+  prefixes (`vi:n32:add`, `root:io:print_char`). The Vine seed is scaffolding, needed once.
 - Net names live in our own namespace, `tsk:`.
 - One lowering table, in `tsk.fs`, is the only code that spells IVM agents (`ivm:x`,
-  `ivm:y`, …) or the IVM host's extrinsics (`vi:n32:add`, `root:io:print_char`, …).
+  `ivm:y`, …) and the prefixes of the IVM host's extrinsics (`vi:n32:`, `root:io:…`). The op
+  suffixes (`add`, `rem`, `ne`, …) and the entry point `iv:main` are still spelled where they
+  are used.
 - Every rung's compiler is kept in `stages/N/` (source, compiled fixpoint, seed), and each
   stage must build the next (`tests/stages.sh`, stages/README.md).
 
@@ -89,8 +93,14 @@ Cost: days.
 domain at each primitive, `IF` and call. The walk is shared; what differs is whether a
 primitive computes or writes its equation, whether an `IF` takes one arm or compiles both and
 the continuation, and whether a call runs the body or writes a graft. Net names are in
-`tsk:`, and a lowering table of eleven words is the only code that spells IVM agents or host
-extrinsics. The seed was changed to `tsk:` names to match.
+`tsk:`, and a lowering table of eleven words is the only code that spells IVM agents or the
+host extrinsics' prefixes. The seed was changed to `tsk:` names to match.
+
+Rung 1 also gave `tsk.fs` the seed's checking, which stage 0 lacked (review, 2026-12-04): a
+pass over each parsed body reports underflow, unequal `IF` arms, a wrong effect, unknown words,
+tokens outside a definition and a missing `MAIN`, with exactly the seed's messages. A program
+with errors is refused by both compilers: errors only, no net; and the interpreter does not
+run it.
 
 What `tests/boot.sh` checks, and all of it holds:
 
@@ -100,8 +110,11 @@ What `tests/boot.sh` checks, and all of it holds:
   seed's output.
 - **Interpreter against compiler.** On every test program, interpreter mode prints exactly
   what the compiled program prints. This is the trust oracle that rung 0 lacked.
+- **Refusal.** On every program the seed refuses, `boot/tsk.iv` writes exactly the seed's
+  output, and interpreter mode runs nothing.
 
-Two further checks, run by hand:
+Two further checks, run by hand on the build before the checking pass was added (commit
+e99189d; not rerun since):
 
 - The interpreter, running the compiler (`tsk.fs`) on `fib.fs`, writes the seed's output
   (740M interactions, 10.8 s).
@@ -109,8 +122,9 @@ Two further checks, run by hand:
   byte for byte. That is about 126 billion interactions in 30.5 minutes at 69M a second,
   with a 16 MB heap. So the interpreted compiler, too, sits at the fixpoint.
 
-Self-compilation by `boot/tsk.iv` costs 79.8M interactions and 1.2 s (`ivm run -d`), with
-depth 14.3M and breadth 5. That is 2.5× less than rung 0's 196M.
+Self-compilation by `boot/tsk.iv` costs 114.3M interactions and 1.7 s (`ivm run -d`), with
+depth 19.0M and breadth 6. That is 1.7× less than rung 0's 196M. Without the checking pass it
+was 79.8M (2.5× less); checking costs about 40%.
 
 Getting there took three fixes, all one mistake: `DUP` copies a structure in full and at
 once.
@@ -183,4 +197,4 @@ the main line.
 
 ## Order
 
-Rung 1 now. Then the rung-2 spike, and a decision on climbing further.
+Rung 1 is done (stage 1). Next: the rung-2 spike, then a decision on climbing further.

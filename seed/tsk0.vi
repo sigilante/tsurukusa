@@ -78,7 +78,8 @@ pub fn main(&io: &IO) {
       errors ++= "// error: no MAIN\n";
     }
   }
-  io.print(errors ++ out);
+  // A program with errors is refused: only the errors are written, never a net.
+  if errors == "" { io.print(out); } else { io.print(errors); }
 }
 
 fn word_net(id: N32) -> String {

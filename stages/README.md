@@ -13,8 +13,12 @@ A stage directory holds:
 
 | Stage | Rung | From commit | `tsk.iv` | Net names | What it is |
 |---|---|---|---|---|---|
-| 0 | 0 | 2c2fee2 | 152,659 bytes | `:t::w3` | A one-pass compiler written by hand |
-| 1 | 1 | e99189d | 199,275 bytes | `tsk:w3` | One evaluator, two domains: the compiler and interpreter in one program |
+| 0 | 0 | 2c2fee2 | 152,659 bytes | `:t::w3` | A one-pass compiler written by hand; checks no stack effects |
+| 1 | 1 | branch `rung1` | 250,049 bytes | `tsk:w3` | One evaluator, two domains: the compiler and interpreter in one program; checks effects as the seed does |
+
+Each stage keeps its own seed because the seeds differ: stage 0's names nets `:t::w3` and
+writes a net even for a program with errors; stage 1's names them `tsk:w3` and refuses such a
+program.
 
 ## The line of descent
 

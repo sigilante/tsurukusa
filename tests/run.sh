@@ -2,10 +2,13 @@
 # Usage: tests/run.sh   (VINE, IVM: paths to the binaries; default: on PATH)
 # Compiles each tests/*.fs with the seed, refuses any compile error, runs the net on ivm
 # (stdin from NAME.in if present), and compares stdout with NAME.out. A test with NAME.err
-# must instead be refused with that message.
+# must instead be refused: that message, and no net (no line outside // comments).
 set -u
 VINE=${VINE:-vine}
 IVM=${IVM:-ivm}
+for b in "$VINE" "$IVM"; do
+  command -v "$b" >/dev/null 2>&1 || { echo "FAIL $b not found (set VINE and IVM)"; exit 1; }
+done
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'command rm -rf "$tmp"' EXIT
@@ -15,7 +18,8 @@ for t in tests/*.fs; do
   "$VINE" run seed/tsk0.vi --no-stats < "$t" > "$tmp/$n.iv" 2>&1
   if [ -f "tests/$n.err" ]; then
     # A program the seed must refuse, with the message in NAME.err.
-    if grep -qF "$(cat "tests/$n.err")" "$tmp/$n.iv"; then echo "ok   $n (refused)"; else
+    if [ -s "tests/$n.err" ] && grep -qF "$(cat "tests/$n.err")" "$tmp/$n.iv" && ! grep -qv '^// ' "$tmp/$n.iv"; then
+      echo "ok   $n (refused)"; else
       echo "FAIL $n: expected error: $(cat "tests/$n.err")"; head -5 "$tmp/$n.iv"; fail=1; fi
     continue
   fi

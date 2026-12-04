@@ -6,7 +6,8 @@
 \
 \ The source is parsed first into a dictionary of bodies. A body is a list of items:
 \ ( 0 . n ) a literal, ( 1 . k ) a primitive (codes 6-20), ( 2 . id ) a call, ( 3 . ( then .
-\ else ) ) an IF, ( 4 . chars ) a ." text. EVAL walks a body and calls a domain at the three
+\ else ) ) an IF, ( 4 . chars ) a ." text, ( 5 . tok ) an unknown word (reported by the check, then
+\ skipped). EVAL walks a body and calls a domain at the three
 \ places where interpreting and compiling differ: a primitive (compute, or write its
 \ equation), an IF (run one arm, or compile both arms and the rest as fragments), and a
 \ call (run the body, or write a graft). Mode 0 is the number domain, mode 1 the wire domain.
@@ -255,7 +256,7 @@
 
 : STEP-W ( C item -- C )
   UNPAIR SWAP DUP 0 = IF DROP C-LIT ELSE DUP 1 = IF DROP DISPATCH
-  ELSE 2 = IF C-CALLID ELSE C-DOTQ THEN THEN THEN ;
+  ELSE DUP 2 = IF DROP C-CALLID ELSE 4 = IF C-DOTQ ELSE DROP THEN THEN THEN THEN ;
 
 \ ---- The wire domain: IF. Close this fragment with a branch; compile the THEN arm, the
 \ ELSE arm and the rest as fragments of their own ----
@@ -332,7 +333,7 @@ DEFER EVAL ( S mode -- S )
 : N-CALL ( N id -- N ) N-LOOK SWAP N-DRAIN -ROT SWAP N-SETI 0 EVAL SWAP N-SETI ;
 : STEP-N ( N item -- N )
   UNPAIR SWAP DUP 0 = IF DROP N-PUSH ELSE DUP 1 = IF DROP N-PRIM
-  ELSE 2 = IF N-CALL ELSE .STR THEN THEN THEN ;
+  ELSE DUP 2 = IF DROP N-CALL ELSE 4 = IF .STR ELSE DROP THEN THEN THEN THEN ;
 \ IF: run the arm the flag picks, then the rest.
 : IF-N ( N TE -- N )
   SWAP N-POP ROT UNPAIR ROT IF DROP ELSE NIP THEN SWAP N-DRAIN -ROT SWAP N-SETI 0 EVAL SWAP N-SETI 0 EVAL ;
@@ -400,8 +401,8 @@ DEFER PSEQ ( A -- A items term )
 
 : P-OTHER ( A acc tok -- A acc )
   NUMBER? IF NUM-VAL 0 SWAP PAIR SWAP CONS
-  ELSE ROT DUP UNPAIR NIP ROT SWAP FIND
-    IF ID-OF 2 SWAP PAIR ROT CONS ELSE DROP SWAP ." // error: unknown word" NL THEN
+  ELSE ROT DUP UNPAIR NIP ROT DUP ROT FIND
+    IF ID-OF 2 SWAP PAIR NIP ELSE DROP 5 SWAP PAIR THEN ROT CONS
   THEN ;
 : P-IF ( A acc -- A acc ) SWAP PSEQ 2 = IF SWAP PSEQ DROP ROT SWAP ELSE NIL THEN PAIR 3 SWAP PAIR ROT CONS ;
 \ Items up to ; ELSE or THEN, newest first, and the terminator's code.
@@ -415,6 +416,75 @@ DEFER PSEQ ( A -- A items term )
   ELSE NIP 1 SWAP PAIR SWAP CONS PS
   THEN THEN THEN THEN THEN ;
 : PSEQ ( A -- A items term ) NIL PS SWAP REV SWAP ;
+
+\ ---- Checking a body's stack effect, as the seed does and with its messages ----
+\ K = ( dict . ( errors . depth ) ). A pop from an empty stack is an underflow and leaves the
+\ stack empty; an IF's arms must leave the same depth; a word must leave its effect's outputs.
+
+: PN-C ( k -- l )
+  DUP 16 = IF DROP S-DIVMOD ELSE DUP 17 = IF DROP S-PAIR ELSE DUP 18 = IF DROP S-UNPAIR
+  ELSE 19 = IF S-KEY ELSE S-EMIT THEN THEN THEN THEN ;
+: PN-B ( k -- l )
+  DUP 11 = IF DROP S-PLUS ELSE DUP 12 = IF DROP S-MINUS ELSE DUP 13 = IF DROP S-STAR
+  ELSE DUP 14 = IF DROP S-EQ ELSE DUP 15 = IF DROP S-LT ELSE PN-C THEN THEN THEN THEN THEN ;
+: PNAME ( k -- l )
+  DUP 6 = IF DROP S-DUP ELSE DUP 7 = IF DROP S-DROP ELSE DUP 8 = IF DROP S-SWAP
+  ELSE DUP 9 = IF DROP S-OVER ELSE DUP 10 = IF DROP S-ROT ELSE PN-B THEN THEN THEN THEN THEN ;
+: PE-A ( k -- i o )
+  DUP 6 = IF DROP 1 2 ELSE DUP 7 = IF DROP 1 0 ELSE DUP 8 = IF DROP 2 2
+  ELSE 9 = IF 2 3 ELSE 3 3 THEN THEN THEN THEN ;
+: PE-B ( k -- i o )
+  DUP 16 < IF DROP 2 1 ELSE DUP 16 = IF DROP 2 2 ELSE DUP 17 = IF DROP 2 1
+  ELSE DUP 18 = IF DROP 1 2 ELSE 19 = IF 0 1 ELSE 1 0 THEN THEN THEN THEN THEN ;
+: PEFF ( k -- i o ) DUP 11 < IF PE-A ELSE PE-B THEN ;
+
+: .UF1 ( name -- ) ." // error: stack underflow at `" .STR ." `" NL ;
+: .UFN ( name n -- ) DUP 0= IF DROP DROP ELSE 1 - SWAP DUP .UF1 SWAP .UFN THEN ;
+\ Take ins from depth d: the depth left, and how many pops found the stack empty.
+: CUT ( d ins -- d miss ) 2DUP < IF SWAP - 0 SWAP ELSE - 0 THEN ;
+: UF2 ( name e d ins outs -- e d )
+  -ROT CUT ROT ROT + SWAP -ROT PAIR -ROT DUP ROT SWAP .UFN SWAP UNPAIR ROT ROT + SWAP ;
+: S-EFF ( S name io -- S ) ROT UNPAIR ROT UNPAIR UF2 PAIR ;
+: K-EFF ( K name io -- K ) PAIR SWAP UNPAIR ROT UNPAIR S-EFF PAIR ;
+: KD@ ( K -- K d ) TL2@ ;
+: KD! ( K d -- K ) SWAP UNPAIR UNPAIR DROP ROT PAIR PAIR ;
+: KE+ ( K -- K ) UNPAIR UNPAIR SWAP 1 + SWAP PAIR PAIR ;
+\ The dictionary entry with this id, copying only that entry.
+: ELOOK ( id d -- d e )
+  NIL? IF NIP NIL
+  ELSE UNCONS ROT ROT T1@ ROT 2DUP =
+    IF DROP DROP DUP -ROT SWAP CONS SWAP ELSE NIP ROT ELOOK ROT ROT CONS SWAP THEN
+  THEN ;
+: ENT-NIO ( e -- name ins outs ) UNPAIR UNPAIR NIP UNPAIR UNPAIR DROP ;
+
+DEFER CK ( K items -- K )
+
+: CK-PRIM ( K code -- K ) DUP PNAME SWAP PEFF PAIR K-EFF ;
+: CK-CALL ( K id -- K ) SWAP UNPAIR -ROT ELOOK ROT SWAP ENT-NIO PAIR S-EFF PAIR ;
+: CK-UNK ( K tok -- K ) ." // error: unknown word `" .STR ." `" NL KE+ ;
+: ARMS ( K d2 d1 -- K )
+  2DUP = IF NIP KD!
+  ELSE ." // error: IF arms leave " DUP . ."  and " SWAP . ."  items" NL KD! KE+ THEN ;
+: CK-IF ( K TE -- K )
+  SWAP S-IF 1 0 PAIR K-EFF KD@ ROT UNPAIR ROT PAIR -ROT CK KD@ -ROT SWAP UNPAIR ROT SWAP KD!
+  SWAP CK KD@ ROT ARMS ;
+: CK-ITEM ( K item -- K )
+  UNPAIR SWAP
+  DUP 0 = IF DROP DROP UNPAIR UNPAIR 1 + PAIR PAIR
+  ELSE DUP 1 = IF DROP CK-PRIM
+  ELSE DUP 2 = IF DROP CK-CALL
+  ELSE DUP 3 = IF DROP CK-IF
+  ELSE 4 = IF DROP ELSE CK-UNK
+  THEN THEN THEN THEN THEN ;
+: CK ( K items -- K ) NIL? IF DROP ELSE UNCONS -ROT CK-ITEM SWAP CK THEN ;
+: LEAVES ( name outs e d -- n )
+  ROT 2DUP = IF DROP DROP NIP
+  ELSE PAIR ROT ." // error: `" .STR ." ` leaves " UNPAIR SWAP . ."  items, but its effect says " . NL
+    1 + THEN ;
+\ The number of errors in one definition, each printed as it is found.
+: CHECK-E ( dict entry -- n )
+  UNPAIR ROT SWAP UNPAIR NIP UNPAIR SWAP 0 SWAP PAIR ROT SWAP PAIR SWAP UNPAIR ROT SWAP CK
+  UNPAIR NIP UNPAIR LEAVES ;
 
 \ ---- Definitions ----
 
@@ -434,14 +504,18 @@ DEFER PSEQ ( A -- A items term )
 \ dictionary, which every lookup copies, holds names and effects, never bodies.
 : DEF ( defs nid A -- defs nid A )
   HEAD SWAP PSEQ DROP ROT SWAP SET-BODY SWAP PAIR ROT SWAP UNPAIR -ROT SWAP CONS -ROT ;
-: RUNFLAG ( mode defs nid A -- mode defs nid A ) PAIR PAIR NIP 1 SWAP UNPAIR UNPAIR ;
+: RUNFLAG ( mode defs nid A -- mode defs nid A ) PAIR PAIR SWAP 1 + SWAP UNPAIR UNPAIR ;
+: ERR+ ( mode defs nid A -- mode defs nid A ) PAIR PAIR SWAP 2 + SWAP UNPAIR UNPAIR ;
+\ Check the definition just parsed (the head of defs) against the dictionary.
+: CHK ( mode defs nid A -- mode defs nid A )
+  PAIR SWAP UNCONS OVER SWAP CONS -ROT SWAP TL2@ ROT CHECK-E 2 * -ROT PAIR -ROT + SWAP UNPAIR UNPAIR ;
 \ RUN ends the source and selects the interpreter; what follows it is the program's input.
 : PTOP ( mode defs nid A -- mode defs nid A )
   NEXT NIL? IF DROP
-  ELSE S-COLON TOK= IF DROP DEF PTOP
+  ELSE S-COLON TOK= IF DROP DEF CHK PTOP
     ELSE S-DEFER TOK= IF DROP HEAD DROP PTOP
       ELSE S-RUN TOK= IF DROP RUNFLAG
-        ELSE DROP ." // error: outside a definition" NL PTOP
+        ELSE ." // error: `" .STR ." ` outside a definition" NL ERR+ PTOP
   THEN THEN THEN THEN ;
 
 \ ---- Compiling everything, or running MAIN ----
@@ -453,9 +527,15 @@ DEFER PSEQ ( A -- A items term )
   UNPAIR NIP S-MAIN SWAP FIND
   IF ID-OF ." iv:main {" NL ."   ^ = " L-X ." io0 io1)" NL
     ."   " L-GRAFT L-NS ." w" . ." ] = " L-X ." io0 io1)" NL ." }" NL
-  ELSE DROP ." // error: no MAIN" NL
+  ELSE DROP
   THEN ;
 : COMPILE-ALL ( defs A -- ) SWAP REV CDEFS .MAIN ;
 : RUN-MAIN ( defs A -- ) DROP S-MAIN OVER FIND DROP BODY-OF PAIR NIL SWAP PAIR 0 EVAL DROP ;
 
-: MAIN ( -- ) 0 NIL 0 0 NIL PAIR PTOP NIP ROT IF RUN-MAIN ELSE COMPILE-ALL THEN ;
+\ mode = run + 2 * errors. A program with errors is refused, as the seed refuses it: the errors
+\ are printed as they are found, and no net is written and nothing is run.
+: MAIN? ( A -- A f ) TL1@ S-MAIN SWAP FIND NIP ;
+: NOMAIN ( mode defs A -- mode defs A ) MAIN? IF ELSE ." // error: no MAIN" NL ROT 2 + -ROT THEN ;
+: GO ( mode defs A -- )
+  ROT 2 /MOD IF DROP DROP DROP ELSE IF RUN-MAIN ELSE COMPILE-ALL THEN THEN ;
+: MAIN ( -- ) 0 NIL 0 0 NIL PAIR PTOP NIP NOMAIN GO ;
