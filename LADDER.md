@@ -25,11 +25,17 @@ the bootstrap fixpoint.
 
 ## Constraints
 
-- Nothing depends on Vine: no `vi:` agents, no Vine compiler, no Vine optimizer (DESIGN.md,
-  "Dependencies: the IVM, not Vine").
+- Nothing depends on Vine's language: no `vi:` agents, no Vine compiler at run time, no Vine
+  optimizer (DESIGN.md, "Dependencies: the IVM, not Vine"). What remains is the machine: the
+  `ivm` binary, built from VineLang/vine, and its host extrinsics, whose names carry Vine
+  prefixes (`vi:n32:add`, `root:io:print_char`). The Vine seed is scaffolding, needed once.
 - Net names live in our own namespace, `tsk:`.
 - One lowering table, in `tsk.fs`, is the only code that spells IVM agents (`ivm:x`,
-  `ivm:y`, …) or the IVM host's extrinsics (`vi:n32:add`, `root:io:print_char`, …).
+  `ivm:y`, …) and the prefixes of the IVM host's extrinsics (`vi:n32:`, `root:io:…`). The op
+  suffixes (`add`, `rem`, `ne`, …) and the entry point `iv:main` are still spelled where they
+  are used.
+- Every rung's compiler is kept in `stages/N/` (source, compiled fixpoint, seed), and each
+  stage must build the next (`tests/stages.sh`, stages/README.md).
 
 ## Rung 0: written by hand (done)
 
@@ -37,7 +43,7 @@ the bootstrap fixpoint.
 every test, and `boot/tsk.iv` compiles `tsk.fs` back to itself. That shows consistency, not
 derivation: one author wrote both to the same algorithm.
 
-## Rung 1: one evaluator, two domains (the hand-written cogen)
+## Rung 1: one evaluator, two domains (the hand-written cogen) — done, 2026-12-04
 
 `tsk.fs` becomes a parser and one evaluator, `EVAL`, which walks a word's body and calls a
 *domain* at the three points where interpreting and compiling differ:
@@ -79,6 +85,68 @@ The second test is the differential check, interpreter against compiler. It is t
 oracle that rung 0 lacked.
 
 Cost: days.
+
+### Rung 1: results (branch `rung1`)
+
+`tsk.fs` (about 460 lines of L0) parses the source into bodies, then runs one `EVAL`.
+`EVAL` takes the next item and, according to a mode, calls the number domain or the wire
+domain at each primitive, `IF` and call. The walk is shared; what differs is whether a
+primitive computes or writes its equation, whether an `IF` takes one arm or compiles both and
+the continuation, and whether a call runs the body or writes a graft. Net names are in
+`tsk:`, and a lowering table of eleven words is the only code that spells IVM agents or the
+host extrinsics' prefixes. The seed was changed to `tsk:` names to match.
+
+Rung 1 also gave `tsk.fs` the seed's checking, which stage 0 lacked (review, 2026-12-04): a
+pass over each parsed body reports underflow, unequal `IF` arms, a wrong effect, unknown words,
+tokens outside a definition and a missing `MAIN`; for those six kinds its messages are exactly
+the seed's. Errors of broken structure (a missing effect, an `IF` arm ended by `;`, a stray
+`ELSE` or `THEN`) are still reported only by the seed; DESIGN.md, "Checking and refusal", lists
+them. A program with errors is refused by both compilers: errors only, no net; and the
+interpreter does not run it.
+
+What `tests/boot.sh` checks, and all of it holds:
+
+- **Fixpoint.** The seed compiles `tsk.fs` to `boot/tsk.iv`, and `boot/tsk.iv` compiles
+  `tsk.fs` back to itself byte for byte.
+- **Agreement with the seed.** On every test program, compiler mode writes exactly the
+  seed's output.
+- **Interpreter against compiler.** On every test program, interpreter mode prints exactly
+  what the compiled program prints. This is the trust oracle that rung 0 lacked.
+- **Refusal.** On every program the seed refuses, except those marked seed-only, `boot/tsk.iv`
+  writes exactly the seed's output, and interpreter mode runs nothing.
+
+Two further checks, run by hand rather than in CI:
+
+- The interpreter, running the compiler on the compiler's own source, writes `boot/tsk.iv`
+  byte for byte (commit 032935e, which has the checking pass; `tsk.fs` and `boot/tsk.iv` are
+  unchanged since). That took 206.5 billion interactions in 81.7 minutes at 42M a second,
+  with a 2.3 MB heap. So the interpreted compiler, too, sits at the fixpoint. Before the
+  checking pass (commit e99189d) the same run took about 126 billion interactions.
+- The interpreter, running the compiler (`tsk.fs`) on `fib.fs`, writes the seed's output
+  (740M interactions, 10.8 s). This was run at e99189d, before the checking pass, and not
+  rerun since.
+
+Self-compilation by `boot/tsk.iv` costs 114.2M interactions and 1.7 s (`ivm run -d`), with
+depth 19.0M and breadth 6. That is 1.7× less than rung 0's 196M. Without the checking pass it
+was 79.8M (2.5× less); checking costs about 40%.
+
+Getting there took three fixes, all one mistake: `DUP` copies a structure in full and at
+once.
+
+- **Bodies kept only in the list of definitions.** At first, dictionary entries carried the
+  parsed bodies. Every lookup copied the dictionary, so it copied every body in the program
+  (13.4 billion interactions).
+- **Getters that copy one field.** They copy the field they read, not the whole record.
+- **`NIL?` tests the tag.** As `DUP SPLIT NIP 0=`, it copied the whole remaining list, so
+  every list walk was quadratic. This was the one that mattered: 2.1 billion became 79.8
+  million. Rung 0 paid it too, in its dictionary scans.
+
+The interpreter has the same kind of fix: a call copies only the callee's body, not all of
+`defs`.
+
+What rung 1 is and is not. The compiler is still written by hand, but it is now the
+interpreter with a different value domain, and the two are checked against each other.
+That is the hand-written cogen. No specializer derived anything; that is rung 2.
 
 ## Rung 2: a specializer for L0, written in L0 (the first projection, mechanical)
 
@@ -133,4 +201,4 @@ the main line.
 
 ## Order
 
-Rung 1 now. Then the rung-2 spike, and a decision on climbing further.
+Rung 1 is done (stage 1). Next: the rung-2 spike, then a decision on climbing further.
