@@ -6,9 +6,11 @@
 \   C      (items . defs): what is left to run, and the program
 \   S      the object stack, a list, top first
 \ Primitives: 6 DUP 7 DROP 8 SWAP 9 OVER 10 ROT 11 + 12 - 13 * 14 = 15 < 16 /MOD 20 EMIT.
-\ One difference from the rung-1 interpreter: a call hands the callee only the `ins` items its
-\ effect declares, and puts the callee's results back on the rest (TAKE-N, CONCAT). With the
-\ stack depth inside each call fixed, a specializer meets the same depth at every recursion.
+\ A call hands the callee only the `ins` items its effect declares, and puts the callee's
+\ results back on the rest (TAKE-N, CONCAT). With the stack depth inside each call fixed, a
+\ specializer meets the same depth at every recursion. (tsk.fs's interpreter now does the
+\ same: N-CALL.) Unlike tsk.fs, the toy has no PAIR, UNPAIR, KEY or ." in the programs it
+\ runs, and does not check effects.
 
 : NIP ( a b -- b ) SWAP DROP ;
 : -ROT ( a b c -- c a b ) ROT ROT ;

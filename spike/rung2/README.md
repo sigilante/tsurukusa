@@ -1,132 +1,143 @@
-# Rung 2, step 1: the bar, set by hand
+# Rung 2 spike: a specializer for L0 (prototype, in Python)
 
-*2026-12-04. Before writing `mix`, count what its output could cost. FIB(20), `ivm run -d`,
-Vine cf0c325.*
+*Current state, 2026-12-05. `mix.py` is scaffolding, like the Vine seed: it settles the
+algorithm before `mix` is written in L0, which is the rung's claim and is not done. Counts
+are the `Total` of `ivm run -d`, Vine cf0c325.*
 
-| Program | Interactions | × tsk(FIB) | Depth |
-|---|---|---|---|
-| `fib20.fs` compiled by `boot/tsk.iv` | 350,327 | 1 | 246 |
-| `fib20-r2.fs`: the interpreter specialized by hand, stack kept as a run-time list | 6,304,571 | 18 | 383,143 |
-| `fib20.fs` run by the rung-1 interpreter (`RUN`) | 69,094,443 | 197 | 11,514,491 |
+`mix.py` specializes an L0 program to part of its input. Applied to the rung-1 interpreter
+with a program's source as the static part of the input, `mix(tsk.fs, source)`, it gives
+back the program: parsing, effect checking and the interpreter's dispatch all happen at
+specialization time. That is the first Futamura projection. On the cases below, every
+residual prints what the program prints and costs no more interactions than the program
+compiled directly.
 
-The interpreter's own parse of `fib20.fs` costs 130,157 of its 69.1M (measured with `MAIN`'s
-body emptied).
+## Checking it
 
-What the rows say:
+`IVM=... ./run.sh` (outputs in `out/`, gitignored) runs three parts, compares outputs, prints
+each with its interaction count, and exits 1 on any mismatch or unexpected refusal:
 
-- **The program text and the dispatch are worth 11×.** `fib20-r2.fs` is what a specializer
-  produces if it splits the interpreter's state `N = (stack . (items . defs))` at the top
-  but keeps the object stack whole: `items` and `defs` are static and vanish, along with the
-  dispatch on item codes, but every primitive still pops and pushes a list.
-- **The object stack is worth the other 18×, and all the parallelism.** Because the list is
-  threaded through every step, depth grows from 246 to 383K. The interpreter's depth, 11.5M,
-  is nearly its whole run.
-- **Split fully, the residual is FIB.** L0's stack effects are static, so at each point the
-  interpreter's stack has a known depth and slot k of the object stack can become slot k of
-  the residual's stack. Each primitive the interpreter applies to the object stack then
-  becomes the same primitive in the residual, and the residual's shuffles are FIB's own. So
-  for this interpreter, an L0 residual needs no stack scheduling, and the Jones test can be
-  the strict one: the residual is FIB up to renaming (1×). This is the claim step 2 tests.
+1. **toy:** each case compiled directly, run by the toy interpreter (`toyi.fs` + the program
+   quoted as data by `quote.py`), and as the residual of `mix(toy, program)`;
+2. **tsk:** each case reading n from its input, compiled directly, run by `tsk.fs`'s
+   interpreter (source, `RUN`, input), and as the residual of `mix(tsk.fs, source + RUN)`;
+3. **tests:** `tests/*.fs` (not `err_*`) through `mix(tsk.fs, source + RUN)`, against the
+   golden `NAME.out`. `tests/fib.fs` is skipped: its control is all static, so `mix` would run
+   FIB(20) at specialization time (minutes, in Python).
 
-The I/O channel is not in `N`: the number domain calls `EMIT` and `KEY` directly, so the
-residual does not thread it.
+Nothing in CI runs this script yet.
 
-# The cases
+## The cases
 
-Each program in `cases/` defines `E ( n -- )`; `run.sh` runs it on n = 20 (7 for the last
-three), either as `MAIN ( -- ) n E 10 EMIT` or, for the rung-1 interpreter, reading n from
-the input (`READ`, added by `run.sh`).
+Each program in `cases/` defines `E ( n -- )`. Part 1 runs `MAIN ( -- ) n E 10 EMIT`; part 2
+adds `READ` and runs `MAIN ( -- ) 0 READ E 10 EMIT` with n (and `AB7`) as input.
 
 | Case | What it tests |
 |---|---|
 | `fib.fs` | Non-tail double recursion (FIB) and a recursive decimal printer `.` |
-| `fibread.fs` | FIB on a number read from the input; the subject of `mix(tsk.fs, source)` |
 | `evenodd.fs` | Mutual recursion through `DEFER` |
 | `sumsq.fs` | Non-tail recursion with a helper word that should be inlined |
 | `rotover.fs` | `ROT`/`OVER` on static and dynamic values; constant folding |
 | `counter.fs` | A static counter that grows under dynamic control: must generalize |
 | `counters.fs` | Two growing counters, one stepped by a computed amount: must generalize |
 | `twins.fs` | Two words of one shape, differing only in literals: must not generalize |
+| `keys.fs` | `KEY` in several places (from the Gnome's review) |
+| `grows.fs` | Static data that grows in structure: must be refused, not loop (from the Gnome) |
+| `fibread.fs` | A full program reading n; not used by `run.sh` (part 2 builds the same) |
 
-All counts in the tables are `Total` interactions reported by `ivm run -d`: the net rewrites
-annihilate, commute, copy and erase, plus the IVM's graft (expanding a named net, i.e. a
-call) and extrinsic (a host operation: 32-bit arithmetic and I/O) steps.
+The interaction counts include all six kinds `ivm` reports: the net rewrites annihilate,
+commute, copy and erase, and the IVM's graft (expanding a named net: one per call) and
+extrinsic (a host operation: 32-bit arithmetic and I/O). For fib the residual and the direct
+compile agree in every kind; elsewhere the residual's saving is mostly grafts (see
+"Emergent optimizations").
 
-# Rung 2, step 2: a specializer that meets the bar (prototype, in Python)
+## Results
 
-*2026-12-04. `mix.py` is scaffolding, like the Vine seed: it settles the algorithm before
-`mix` is written in L0. Counts are `ivm run -d`, Vine cf0c325.*
+**Part 2, the rung-1 interpreter** (n = 20; 7 for counter, counters, twins):
 
-`toyi.fs` is a toy interpreter in L0, with the rung-1 representations (lists of tagged
-items, `defs`, the object stack as a list) and the primitives other than `PAIR`, `UNPAIR`,
-`KEY` and `."`. `quote.py` turns a program into an L0 word that builds it as data.
-`mix.py PROGRAM ENTRY 1` specializes `ENTRY` with its one input unknown, and writes the
-residual L0 program. `run.sh` regenerates the table (outputs in `out/`).
-
-| Program (`E` on 20; counter on 7) | Compiled directly | Toy interpreter | Residual of `mix` |
+| Case | Compiled directly | `tsk.fs` interpreting | `mix(tsk.fs, source)` |
 |---|---|---|---|
-| `cases/fib.fs`: FIB and a decimal printer | 350,330 | 67,635,520 | **350,330** |
-| `cases/evenodd.fs`: mutual recursion | 643 | 119,006 | **559** |
-| `cases/sumsq.fs`: recursion and a helper | 550 | 121,789 | **470** |
-| `cases/rotover.fs`: `ROT`, `OVER` | 84 | 18,715 | **69** |
-| `cases/counter.fs`: a static counter that grows | 158 | 27,077 | no residual: generalization needed |
+| fib | 350,385 | 92,132,616 | **350,376** |
+| evenodd | 698 | 416,280 | **605** |
+| sumsq | 605 | 426,203 | **516** |
+| rotover | 139 | 282,005 | **115** |
+| counter | 194 | 226,100 | **185** |
+| counters | 425 | 402,684 | **367** |
+| twins | 155 | 253,660 | **134** |
+| keys | 143 | 269,038 | **133** |
+| grows | | | refused, as it must be |
 
-Every residual prints what the program prints. On FIB it is the program itself: `EVAL-0` is
-FIB token for token apart from a `SWAP SWAP`, which costs nothing, and `EVAL-1` is `.`. Its
-interaction count and depth (247) equal the direct compile's: Jones-optimal on this example.
-The other residuals cost less than the direct compile because `mix` also inlines the
-non-recursive words and folds constants.
+**Part 1, the toy interpreter:**
 
-How `mix.py` works (online, polyvariant):
+| Case | Compiled directly | Toy interpreter | `mix(toy, program)` |
+|---|---|---|---|
+| fib | 350,330 | 67,635,520 | **350,330** |
+| evenodd | 643 | 119,006 | **559** |
+| sumsq | 550 | 121,789 | **470** |
+| rotover | 84 | 18,715 | **69** |
+| counter | 158 | 27,077 | **158** |
+| counters | 389 | 91,343 | **340** |
+| twins | 119 | 23,561 | **107** |
+
+(`keys` and `grows` use `KEY` and `PAIR`, which `quote.py` cannot quote for the toy.)
+
+**Part 3:** `cat`, `defer`, `nested`, `sq` and `strings` (which uses `."`) all specialize
+through `mix(tsk.fs, source)` and print their golden output.
+
+For fib, the residual is the source program: `EVAL-2` is FIB token for token apart from a
+`SWAP SWAP` (free in a net), `EVAL-3` is `.`, `EVAL-1` is `READ`, and `READ`'s first step is
+unrolled into `MAIN`. With the toy as subject, the residual equals the direct compile in
+interactions (350,330) and depth (247): Jones-optimal on this example. A run of `mix` on
+`tsk.fs` takes 1-5 s and 35-110 MB on these cases; the Gnome saw up to 45 s and 400 MB on
+programs whose static loops run long (timed on a loaded machine; not confirmed).
+
+The Gnome also ran about 35 further programs through part 2's route and found no wrong
+output: `PAIR`/`UNPAIR` on partly dynamic data, `."` in dynamic arms and called words, arms
+leaving different statics, nested dynamic IFs, 3 outputs, 20 inputs, `DEFER`, deep and
+non-tail recursion, three-way same-shape mutual recursion, `KEY` past end of input. Its
+programs are not in this repository.
+
+## How `mix.py` works
+
+Online and polyvariant. The module docstring is the reference; in short:
 
 - **Values** are static numbers, static pairs of values, or dynamic slots. Pairs are
-  partially static: the interpreter's object stack is a static spine with dynamic leaves, so
-  its `PAIR`/`UNPAIR` traffic costs nothing in the residual.
-- **Calls are unfolded**, unless the same word with the same static skeleton of inputs is
-  already being unfolded; then that key becomes a residual word and the run restarts. The
-  residual words' output shapes are found by iterating to a fixpoint.
+  partially static, so the interpreter's object stack (a static spine with dynamic leaves)
+  costs nothing in the residual.
+- **Calls are unfolded**, unless the same word with the same static skeleton of inputs (and
+  input position) is already being unfolded; that key then becomes a residual word and the
+  run restarts. Residual words' output shapes are found by iterating to a fixpoint.
 - **An IF on a dynamic flag** becomes a residual IF; each arm is specialized with the rest
   of the word's body, and the two are joined at the word's end (differing statics are lifted
-  to dynamic values).
+  to dynamic values). Code size therefore doubles with each dynamic IF that follows another
+  in one word body: the Angel measured 1.7 KB of residual for 6 such IFs in a row and 106 KB
+  for 12.
 - **The residual stack is tracked slot by slot.** An operand is brought to the top when it
-  is used: by `SWAP`/`ROT`, which cost nothing in a net, or deeper by a roll built from
-  `PAIR`/`UNPAIR`. A slot still referenced is copied; a slot no longer referenced is dropped.
-  Step 1's worry about stack scheduling did not arise.
-
-What this does not show yet:
-
-- **The interpreter was adapted to the specializer.** The toy's call hands the callee only
-  the items its effect declares (`TAKE-N`, `CONCAT`). The rung-1 interpreter passes the whole
-  stack, so its depth grows with recursion and every call would have a new key. Rewriting
-  the interpreter like this (a binding-time improvement) is standard practice.
-- **Generalization.** `counter.fs` keeps a counter that is static and grows, so every call
-  has a new key and unfolding does not stop. The guard reports it; nothing generalizes.
-- **Unchecked input.** `mix` assumes the program's effects are right: its joins rely on
-  them. Two of my test programs had effect errors that only `tsk`'s checker caught. `mix`
-  should run only on checked programs.
-- **`mix` is in Python.** The rung's claim is a specializer written in L0.
-- **The subject is the toy, not the rung-1 interpreter** (no `PAIR`, `UNPAIR`, `KEY` or
-  `."` in the interpreted program).
-
-# Rung 2, step 3: generalization, and the rung-1 interpreter as the subject
-
-*2026-12-05. `mix.py` still in Python. `run.sh` regenerates both tables.*
+  is used: by `SWAP`/`ROT`, which cost nothing in a net, or, from below the third slot, by a
+  roll built from `PAIR`/`UNPAIR` (one annihilation per level). For fib no roll was needed;
+  `counters` needs one (`ROT ROT PAIR SWAP ROT ROT UNPAIR` in its residual) and is still
+  cheaper than the direct compile.
+- **Static input:** with a file argument, `KEY` returns its characters at specialization
+  time, and is residual once they are used up.
 
 ## Generalization
 
 Recursion under static control is unfolded: it ends by itself (a parser's loops, `LOOK`,
 `SPLITN`). A call is generalized only when it is reached through a dynamic IF from an
-ancestor call of the same word whose static data has the same structure, and the two
-differ only in numbers that static arithmetic computed *inside a dynamic IF* (tagged `C`).
-Those numbers become dynamic, the generalized key becomes a residual word, and the run
-restarts.
+ancestor call of the same word whose static data has the same structure, and every number
+in which the two keys differ is a counter on at least one side: computed by static
+arithmetic *inside a dynamic IF* (tagged `C`). Those numbers become dynamic, the
+generalized key becomes a residual word, and the run restarts. "Reached through a dynamic
+IF" means the ancestor was entered outside the IF the call is in; the innermost such
+ancestor is used. The tag stays with a number wherever it is copied; keys compare numbers by
+value, ignoring it. "At least one side" covers a counter whose first step is taken before
+the first dynamic IF.
 
 The tag is what keeps the interpreted program static. Every number in `tsk`'s parsed
-program, its literals and word ids among them, is computed by the parser, but the parser
-runs before any dynamic IF, so none of them is tagged. A counter in the interpreted loop is
-incremented inside one, so it is.
+program, literals and word ids among them, is computed by the parser, but the parser runs
+before any dynamic IF, so none of them is tagged, and two program numbers differ only as
+untagged against untagged.
 
-Two rules failed first, and the cases that showed it are in `cases/`:
+Two rules failed first:
 
 - *Only computed numbers generalize* (any static arithmetic): would generalize the parsed
   program, whose numbers are all computed.
@@ -134,38 +145,83 @@ Two rules failed first, and the cases that showed it are in `cases/`:
   call of `ODD?` and `ODD?`'s call of `EVEN?`, three keys of one shape, before any repeats,
   and the word ids were generalized. A cycle through k words of one shape beats any count.
 
-`twins.fs` (two words of one shape, differing only in literals, calling each other) checks
-that the program is not generalized; `counter.fs` and `counters.fs` check that counters are.
+**Structure is not generalized.** Static data that grows in structure (`grows.fs`: a pair
+nested one level deeper per step) would make every key new. `mix` refuses once one word has
+more than 1000 nested unfoldings under dynamic control. A homeomorphic-embedding test was
+tried first; used to refuse rather than to generalize, it fired on every case, since a small
+key embeds in almost any larger one.
 
-## The rung-1 interpreter
+## The change to the rung-1 interpreter
 
-`tsk.fs`'s number domain now hands a callee only the items its effect takes (`N-CALL`:
-`N-INS`, `N-SPLIT`, `N-RUN`, `N-JOIN`), the change made in the toy. All tests pass, the
-fixpoint holds, and interpreter mode still matches the compiled program on every test.
-Costs: self-compilation 120.9M interactions (from 114.2M: more code to compile); the
-interpreter on `tests/fib.fs` 83.0M (from 69.8M: every call now splits and joins the
-stack).
+`tsk.fs`'s number domain hands a callee only the items its effect takes (`N-CALL`: `N-INS`,
+`N-SPLIT`, `N-RUN`, `N-JOIN`), as the toy does. Without it the stack a callee sees grows
+with recursion depth, and every recursive call has a new key. Rewriting an interpreter for
+its specializer (a binding-time improvement) is standard practice.
 
-`mix.py ../../tsk.fs MAIN 0 STATIC` specializes the whole of `tsk.fs`, with `STATIC` (the
-program's source followed by `RUN`) as the first part of its input and the rest of the input
-dynamic. Parsing, checking and the dispatch all happen at specialization time; what is left
-is the program. That is the first projection: `mix(interpreter, source) = executable`.
+`boot/tsk.iv` was rebuilt by the seed. All tests pass, the compiled fixpoint holds
+(`tests/boot.sh`), and interpreter mode matches the compiled program on every test. The
+interpreted-compiler fixpoint (the interpreter compiling `tsk.fs`, LADDER.md) is being
+rerun on the changed `tsk.fs`. Costs: self-compilation 120.9M interactions (from 114.2M:
+more code to compile); the interpreter on `tests/fib.fs` 83.0M (from 69.8M: every call now
+splits and joins the stack).
 
-| Case (n read from input) | Compiled directly | `tsk.fs` interpreting | `mix(tsk.fs, source)` |
+## Emergent optimizations
+
+`mix` has four rules: unfold, compute what is static, memoize where a call repeats, join
+dynamic arms at the word's end. These optimizations come out of them without being written:
+
+| Optimization | Where | From |
+|---|---|---|
+| Inlining | every residual cheaper than direct by the grafts of non-recursive words | unfolding, memoizing only at recursion |
+| Constant folding | `0 10 *` vanishes from `READ`'s first step | static arithmetic |
+| Loop peeling | `READ`'s first iteration moves into `MAIN` | first call static, recursion generalized |
+| Unrolling static loops under dynamic control | the Gnome's `b12`: 47 interactions against 109-147 | static recursion unfolds inside a dynamic IF |
+| Fusing mutual recursion | `twins`: A and B become one loop; `evenodd` likewise | memoizing on the interpreter's state, not on source words |
+| The first projection | `mix(tsk.fs, source)` is the program | all of the above, applied to an interpreter |
+
+Not emergent, because no rule implies them: algebraic identities (`0 +`, `SWAP SWAP`
+survive), common subexpressions, anything needing two dynamic values to be equal.
+
+## Open
+
+- `mix` in L0.
+- Generalizing structure (`grows.fs`).
+- `mix` trusts declared effects: it should only see programs `tsk` accepts. As the subject of
+  `mix(tsk.fs, source)` the program is checked anyway, inside `tsk`. Through the toy it is
+  not: two of the cases first had effect errors that only `tsk` caught.
+- Residual words that would read static input are refused, as are dynamic arms that read
+  different amounts of it.
+- Nothing in CI runs `run.sh`.
+
+## History
+
+### Step 1 (2026-12-04): the bar, set by hand
+
+*Measured on the stage-1 interpreter, before the `N-CALL` change. Not regenerated by
+`run.sh`.* FIB(20) (`fib20.fs`):
+
+| Program | Interactions | × tsk(FIB) | Depth |
 |---|---|---|---|
-| fib (n = 20) | 350,385 | 92,132,616 | **350,378** |
-| evenodd | 698 | 410,972 | **607** |
-| sumsq | 605 | 423,241 | **518** |
-| rotover | 139 | 276,165 | **117** |
-| counter (n = 7) | 194 | 226,100 | **187** |
-| counters (n = 7) | 425 | 402,684 | **369** |
-| twins (n = 7) | 155 | 253,660 | **136** |
+| `fib20.fs` compiled by `boot/tsk.iv` | 350,327 | 1 | 246 |
+| `fib20-r2.fs`: the interpreter specialized by hand, stack kept as a run-time list | 6,304,571 | 18 | 383,143 |
+| `fib20.fs` run by the rung-1 interpreter (`RUN`), stage 1 | 69,094,443 | 197 | 11,514,491 |
 
-Every residual prints what the program prints and costs no more than the direct compile.
-For fib the residual is the source program: `EVAL-2` is FIB, `EVAL-3` is `.`, `EVAL-1` is
-`READ`, with `READ`'s first step unrolled into `MAIN`. Each run of `mix` on `tsk.fs` takes
-about 1.6 s and 50 MB. Generalization fires on `counter` and `counters` only.
+(On the changed interpreter the last row is 82.2M, depth 12.1M.) The stage-1 interpreter's
+parse of `fib20.fs` cost 130,157 of its 69.1M. Removing the program text and the dispatch
+was worth 11×; the object stack, kept as a list, the other 18× and all the parallelism. The
+prediction that splitting the stack fully would leave FIB itself was confirmed in step 2.
 
-What is still open: `mix` is in Python. Not covered by the cases: `PAIR`/`UNPAIR` in the
-interpreted program on data that is partly dynamic, `."`, and residual words that would
-read static input (refused, with a message). The comparison is on these seven programs.
+### Step 2 (2026-12-04): the toy interpreter
+
+`mix.py` first met the bar on the toy interpreter, with no generalization: `counter` was
+refused then ("generalization needed"). The toy's call hands a callee only its declared
+inputs, a change later made to `tsk.fs` too. Part 1 above is the same comparison, now with
+generalization.
+
+### Step 3 (2026-12-05): generalization and the rung-1 interpreter
+
+As described above. The review (Angel, Gnome) found: stale and overstated text, now fixed
+here; `grows.fs`, which did not terminate, now refused; refusals inside the worker thread
+were silent, now printed with exit 1; and residuals 1-2 interactions costlier than direct on
+`KEY`-heavy programs, which was `run.sh`'s wrapper `MAIN` calling `MAIN-0` (one graft and
+one annihilation), now removed by renaming `MAIN-0` to `MAIN`.

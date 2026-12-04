@@ -3,37 +3,55 @@
 
 Scaffolding, like the Vine seed: it settles the algorithm before mix is written in L0.
 
-    mix.py PROGRAM.fs ENTRY NDYN > residual.fs
+    mix.py PROGRAM.fs ENTRY NDYN [INPUT_FILE] > residual.fs
 
-specializes word ENTRY of PROGRAM, whose top NDYN inputs are dynamic (unknown until run
-time), and writes the residual L0 program: one word per specialized call, plus nothing else.
+specializes word ENTRY of PROGRAM with all of its NDYN inputs dynamic (unknown until run
+time; NDYN must equal ENTRY's input count). If INPUT_FILE is given, its contents are the
+first, static, part of the program's input: KEY returns those characters at specialization
+time, and is residual once they are used up. `mix.py tsk.fs MAIN 0 STATIC`, with STATIC a
+program's source followed by a line RUN, is the first Futamura projection on the rung-1
+interpreter.
 
-    mix.py PROGRAM.fs MAIN 0 INPUT
-
-specializes MAIN with INPUT as the first, static, part of its input: KEY returns INPUT's
-characters at specialization time, and is residual once INPUT is used up.
+Output: one residual word per memo key, named WORD-k; the entry is always ENTRY-0. Each is
+declared first by a DEFER line, since they may call each other in any order. Effects are
+written with placeholder names (`x x -- x`). The output has no MAIN; the caller adds one.
+A program whose control is all static is evaluated at specialization time, which can take
+as long as running it (or longer).
 
 Abstract values: ('S', n) a static number; ('C', n) a static number computed inside a
 dynamic IF (a candidate counter); ('P', a, b) a static pair of abstract values;
 ('V', v) a dynamic value, held in residual stack slot v.
 
 Policy:
-- Every call is unfolded, unless the same (word, static skeleton of its inputs) is already
-  being unfolded: then that key becomes a residual word ("memo"), and the run restarts.
-- Generalization: recursion under static control is unfolded; it ends by itself. When a
-  call is reached through a dynamic IF from an ancestor call of the same word whose static
-  data has the same structure, and the two differ only in numbers computed inside dynamic
-  IFs ('C'), those numbers are made dynamic and the generalized key becomes a residual
-  word. Numbers from the program (literals, and whatever static code computed outside
-  dynamic IFs, such as a parser's output) are never generalized, so the interpreted
-  program's text stays static.
+- Every call is unfolded, unless the same (word, static skeleton of its inputs, input
+  position) is already being unfolded: then that key becomes a residual word ("memo"), and
+  the run restarts. Residual words' output shapes are found by iterating to a fixpoint.
+- Generalization: recursion under static control is unfolded; it ends by itself. A call
+  reached through a dynamic IF (the ancestor was entered outside that IF) from an ancestor
+  call of the same word whose static data has the same structure is generalized if every
+  number in which the two keys differ is a counter on at least one side ('C', computed inside
+  a dynamic IF): those numbers become dynamic, the generalized key becomes a residual word.
+  The innermost such ancestor is used. A 'C' tag stays with the number wherever it is
+  copied; keys compare numbers by value, ignoring the tag. Numbers from the program
+  (literals, and whatever static code computed outside dynamic IFs, such as a parser's
+  output) differ only as 'S' against 'S', so the interpreted program's text stays static.
+- Structure that grows is not generalized. If one word has more than GROWTH (1000) nested
+  unfoldings under dynamic control, mix stops with "static data grows in structure". (A
+  homeomorphic-embedding test was tried first: as a trigger for refusal rather than for
+  generalization it fired on every case, since a small key embeds in almost any larger one.)
 - An IF on a dynamic flag becomes a residual IF. Each arm is specialized together with the
   rest of the current word's body, and the two are joined at the word's end: static values
-  that differ are lifted to dynamic ones.
+  that differ are lifted to dynamic ones. So code size doubles with each dynamic IF that
+  follows another in the same word body.
 - The residual stack is tracked as a list of slots. Operands are brought to the top just
-  before use: by SWAP/ROT (free in a net) or, deeper, by a roll built from PAIR/UNPAIR.
-  A slot still referenced elsewhere is copied (DUP/OVER) rather than moved; a slot no longer
-  referenced is dropped.
+  before use: by SWAP/ROT (free in a net) or, from deeper than the third slot, by a roll
+  built from PAIR/UNPAIR (one annihilation per level). A slot still referenced elsewhere is
+  copied (DUP/OVER) rather than moved; a slot no longer referenced is dropped.
+
+Refusals (exit 1 with a message): "static data grows in structure"; "unfolding too deep"
+(20000 nested unfoldings: also plain non-terminating static recursion); "no fixpoint" (100
+passes); "a residual word reads static input"; "the arms of a dynamic IF read different
+amounts of static input".
 """
 import sys
 import itertools
@@ -42,6 +60,7 @@ PRIMS = {'DUP', 'DROP', 'SWAP', 'OVER', 'ROT', '+', '-', '*', '=', '<', '/MOD',
          'PAIR', 'UNPAIR', 'KEY', 'EMIT'}
 M32 = 0xFFFFFFFF
 NUM = ('S', 'C')
+GROWTH = 1000   # nested unfoldings of one word under dynamic control before refusing
 
 
 # ---------------------------------------------------------------- parsing
@@ -619,12 +638,16 @@ class Mix:
             return
         nk = norm_key(key)
         same = [(u, d) for u, d in self.unfolding if u[0] == name and u[2] == key[2]]
+        if len(same) > GROWTH and sum(1 for _, d in same if d < self.dyn) > GROWTH:
+            raise SystemExit(f'{name}: more than {GROWTH} nested unfoldings under dynamic '
+                             'control: static data grows in structure, and generalizing '
+                             'structure is not implemented')
         if any(norm_key(u) == nk for u, _ in same):
             self.memo.add(nk)
             raise Restart()
         ks = None
         for u, d in reversed(same):
-            if d >= self.dyn:
+            if d >= self.dyn:      # not reached through a dynamic IF from u: static control
                 continue
             ks = ks or tuple(map(shape_of, key[1]))
             if tuple(map(shape_of, u[1])) != ks:
@@ -659,6 +682,7 @@ class Mix:
         assert ndyn == w.ins, 'spike: all of ENTRY\'s inputs are dynamic'
         root = (entry, tuple(('V',) for _ in range(ndyn)), 0)
         self.root = root
+        self.name_of(root)
         self.memo.add(root)
         for it in range(100):
             self.changed = False
@@ -714,6 +738,17 @@ if __name__ == '__main__':
     import threading
     sys.setrecursionlimit(1000000)
     threading.stack_size(1 << 29)
-    t = threading.Thread(target=main)
+    status = []
+
+    def run():
+        try:
+            main()
+            status.append(0)
+        except SystemExit as e:          # a refusal: in a thread it would be silent
+            if e.code not in (None, 0):
+                print(f'mix: {e.code}', file=sys.stderr)
+            status.append(1 if e.code not in (None, 0) else 0)
+    t = threading.Thread(target=run)
     t.start()
     t.join()
+    sys.exit(status[0] if status else 1)

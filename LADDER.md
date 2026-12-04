@@ -118,15 +118,15 @@ What `tests/boot.sh` checks, and all of it holds:
 Two further checks, run by hand rather than in CI:
 
 - The interpreter, running the compiler on the compiler's own source, writes `boot/tsk.iv`
-  byte for byte (commit 032935e, which has the checking pass; `tsk.fs` and `boot/tsk.iv` are
-  unchanged since). That took 206.5 billion interactions in 81.7 minutes at 42M a second,
+  byte for byte (commit 032935e, which has the checking pass; its `tsk.fs` and `boot/tsk.iv`
+  are stage 1's, `stages/1`). That took 206.5 billion interactions in 81.7 minutes at 42M a second,
   with a 2.3 MB heap. So the interpreted compiler, too, sits at the fixpoint. Before the
   checking pass (commit e99189d) the same run took about 126 billion interactions.
 - The interpreter, running the compiler (`tsk.fs`) on `fib.fs`, writes the seed's output
   (740M interactions, 10.8 s). This was run at e99189d, before the checking pass, and not
   rerun since.
 
-Self-compilation by `boot/tsk.iv` costs 114.2M interactions and 1.7 s (`ivm run -d`), with
+Self-compilation by stage 1's `boot/tsk.iv` costs 114.2M interactions and 1.7 s (`ivm run -d`), with
 depth 19.0M and breadth 6. That is 1.7× less than rung 0's 196M. Without the checking pass it
 was 79.8M (2.5× less); checking costs about 40%.
 
@@ -211,3 +211,9 @@ Status, 2026-12-05: generalization added to the prototype; the rung-1 interprete
 its number domain now passing a callee only its declared inputs) specializes to its source:
 `mix(tsk.fs, fib source)` is FIB, 350,378 interactions against 350,385 compiled directly.
 Next: `mix` in L0.
+Status, 2026-12-05 (after review by the Angel and the Gnome): branch `rung2` changes `tsk.fs`
+(stage 2 in progress): the interpreter's `N-CALL` passes a callee only its declared inputs.
+Self-compilation now costs 120.9M interactions; the interpreted self-compilation is being
+rerun on it. The rung-1 figures above are stage 1's. `spike/rung2/run.sh` now checks outputs
+and fails on a mismatch; the fib residual is 350,376 interactions (the 350,378 above included
+a wrapper call in the harness). `mix` refuses static data that grows in structure.

@@ -23,6 +23,8 @@ def main():
         if k == 'lit':
             return f'0 {it[1]} PAIR'
         if k == 'prim':
+            if it[1] not in CODES:
+                raise SystemExit(f'toy interpreter cannot run {it[1]}')
             return f'1 {CODES[it[1]]} PAIR'
         if k == 'call':
             return f'2 {ids[it[1]]} PAIR'

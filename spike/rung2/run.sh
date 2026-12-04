@@ -1,49 +1,91 @@
 #!/bin/sh
-# Rung 2, step 2: for each case, compare the program compiled directly, run by the toy
-# interpreter, and the residual of mix.py specializing the interpreter to it.
+# Rung 2: checks the prototype mix.py, in three parts. Each compares program outputs and
+# prints them with the Total interactions of `ivm run -d`; any mismatch is a FAIL, and the
+# script exits 1 if there was one.
+#  1. toy:   each cases/*.fs (it defines E ( n -- )) compiled directly with MAIN = `n E`, run
+#            by the toy interpreter (toyi.fs + quote.py), and as the residual of mix.py
+#            specializing the toy to it. Cases quote.py cannot quote (PAIR, UNPAIR, KEY, .")
+#            are n/a here.
+#  2. tsk:   the same cases with n read from the input (READ is added), compiled directly,
+#            run by tsk.fs's interpreter (source, RUN, input), and as the residual of
+#            mix(tsk.fs, source + RUN), the first projection on the rung-1 interpreter.
+#  3. tests: tests/*.fs (not err_*) through mix(tsk.fs, source + RUN), against NAME.out, with
+#            NAME.in as the program's input. tests/fib.fs is skipped: its control is all
+#            static, so mix would run FIB(20) at specialization time (minutes, in Python).
+# A case in REFUSE must instead be refused by mix with the given message.
 # Outputs go to out/. Needs IVM (default: ivm on PATH) and python3.
 set -u
 cd "$(dirname "$0")"
 IVM=${IVM:-ivm}
 command -v "$IVM" >/dev/null || { echo "no ivm: set IVM"; exit 2; }
 T=../../boot/tsk.iv
+REFUSE_grows='grows in structure'
+CASES="fib evenodd sumsq rotover counter counters twins keys grows"
 mkdir -p out
-count() {
-  "$IVM" run --no-stats "$T" < "$1" > "$1.iv" || return
-  grep '^//' "$1.iv" && return
-  out=$("$IVM" run -d "$1.iv" 2> "$1.stats" | tr -d '\n')
-  echo "$out $(awk '/Total/ {print $2}' "$1.stats")"
+fail=0
+# run NET INPUT TAG: prints "OUTPUT TOTAL"; OUTPUT has newlines removed
+run() { out=$(printf "$2" | "$IVM" run -d "$1" 2> "$1.$3.stats" | tr '\n' '/'); echo "$out $(awk '/Total/ {print $2}' "$1.$3.stats")"; }
+compile() { "$IVM" run --no-stats "$T" < "$1" > "$1.iv"; ! grep -q '^//' "$1.iv"; }
+nof() { echo "${1% *}"; }    # the output part of "OUTPUT TOTAL"
+nval() { case $1 in counter|counters|twins|grows) echo 7;; keys) echo 20;; *) echo 20;; esac; }
+check() { # name, expected output, then "label value" pairs
+  name=$1; want=$2; shift 2; line=$(printf '%-9s' "$name"); ok=1
+  while [ $# -gt 0 ]; do
+    line="$line | $1: $2"
+    case $2 in "n/a"*) ;; "refused"*) ok=0;; *) [ "$(nof "$2")" = "$want" ] || ok=0;; esac
+    shift 2
+  done
+  [ $ok = 1 ] && echo "ok   $line" || { echo "FAIL $line"; fail=1; }
 }
-printf '%-8s | %-22s | %-24s | %s\n' case direct toy residual
-for c in fib evenodd sumsq rotover counter counters twins; do
-  f=cases/$c.fs; n=20; case $c in counter|counters|twins) n=7;; esac
-  { cat "$f"; echo ": MAIN ( -- ) $n E 10 EMIT ;"; } > out/$c-direct.fs
-  { cat toyi.fs; python3 quote.py "$f" E | sed "s/: MAIN ( -- ) 20 GO/: MAIN ( -- ) $n GO/"; } > out/$c-toy.fs
-  d=$(count out/$c-direct.fs); t=$(count out/$c-toy.fs)
-  if python3 mix.py out/$c-toy.fs GO 1 > out/$c-resid.fs 2> out/$c-mix.err; then
-    g=$(grep -o 'GO-[0-9]*' out/$c-resid.fs | head -1)
-    echo ": MAIN ( -- ) $n $g 10 EMIT ;" >> out/$c-resid.fs
-    r=$(count out/$c-resid.fs)
-  else r="mix: $(tail -1 out/$c-mix.err)"; fi
-  printf '%-8s | %-22s | %-24s | %s\n' $c "$d" "$t" "$r"
+mixrun() { # program static-input-or-empty entry ndyn out.fs: 0 ok, 1 refused (message in out.fs.err)
+  if [ -n "$2" ]; then python3 mix.py "$1" "$3" "$4" "$2" > "$5" 2> "$5.err"; else python3 mix.py "$1" "$3" "$4" > "$5" 2> "$5.err"; fi
+}
+
+echo "== 1. toy interpreter: direct | toy | mix(toy, program)"
+for c in $CASES; do
+  n=$(nval $c); f=cases/$c.fs
+  { cat $f; echo ": MAIN ( -- ) $n E 10 EMIT ;"; } > out/$c-direct.fs
+  if ! python3 quote.py $f E > out/$c-prog.fs 2>/dev/null; then echo "n/a  $c (quote.py: not in the toy's language)"; continue; fi
+  sed -i.bak "s/: MAIN ( -- ) 20 GO/: MAIN ( -- ) $n GO/" out/$c-prog.fs
+  cat toyi.fs out/$c-prog.fs > out/$c-toy.fs
+  compile out/$c-direct.fs && d=$(run out/$c-direct.fs.iv '' d) || d="compile error"
+  compile out/$c-toy.fs && t=$(run out/$c-toy.fs.iv '' t) || t="compile error"
+  if mixrun out/$c-toy.fs "" GO 1 out/$c-resid.fs; then
+    echo ": MAIN ( -- ) $n GO-0 10 EMIT ;" >> out/$c-resid.fs
+    compile out/$c-resid.fs && r=$(run out/$c-resid.fs.iv '' r) || r="compile error"
+  else r="refused: $(tail -1 out/$c-resid.fs.err)"; fi
+  eval "rf=\${REFUSE_$c:-}"
+  if [ -n "$rf" ]; then case $r in *"$rf"*) echo "ok   $c refused as expected";; *) echo "FAIL $c: expected refusal '$rf', got $r"; fail=1;; esac; continue; fi
+  check $c "$(nof "$d")" direct "$d" toy "$t" residual "$r"
 done
 
-# The rung-1 interpreter itself: mix(tsk.fs, SOURCE RUN) with the program's input dynamic.
-# Each case is wrapped so that MAIN reads n from the input (READ) and runs E on it.
-echo
-printf '%-8s | %-22s | %-24s | %s\n' 'case' 'direct' 'tsk.fs RUN' 'mix(tsk.fs, source)'
-for c in fib evenodd sumsq rotover counter counters twins; do
-  n=20; case $c in counter|counters|twins) n=7;; esac
-  { grep -v '^: MAIN' cases/$c.fs; echo ': READ ( n -- n ) KEY DUP 48 < IF DROP ELSE 48 - SWAP 10 * + READ THEN ;'
+echo "== 2. rung-1 interpreter: direct | tsk.fs RUN | mix(tsk.fs, source)"
+for c in $CASES; do
+  n=$(nval $c)
+  { cat cases/$c.fs; echo ': READ ( n -- n ) KEY DUP 48 < IF DROP ELSE 48 - SWAP 10 * + READ THEN ;'
     echo ': MAIN ( -- ) 0 READ E 10 EMIT ;'; } > out/$c-read.fs
-  "$IVM" run --no-stats "$T" < out/$c-read.fs > out/$c-read.iv
-  d="$(echo $n | "$IVM" run -d out/$c-read.iv 2> out/$c-read.stats | tr -d '\n') $(awk '/Total/ {print $2}' out/$c-read.stats)"
+  in="$n\nAB7\n"
+  compile out/$c-read.fs && d=$(run out/$c-read.fs.iv "$in" d) || d="compile error"
   { cat out/$c-read.fs; echo; echo RUN; } > out/$c-static.txt
-  i="$( (cat out/$c-static.txt; echo $n) | "$IVM" run -d "$T" 2> out/$c-interp.stats | tr -d '\n') $(awk '/Total/ {print $2}' out/$c-interp.stats)"
-  if python3 mix.py ../../tsk.fs MAIN 0 out/$c-static.txt > out/$c-tsk-resid.fs 2> out/$c-tsk-mix.err; then
-    echo ': MAIN ( -- ) MAIN-0 ;' >> out/$c-tsk-resid.fs
-    "$IVM" run --no-stats "$T" < out/$c-tsk-resid.fs > out/$c-tsk-resid.iv
-    r="$(grep -m1 '^//' out/$c-tsk-resid.iv || { echo $n | "$IVM" run -d out/$c-tsk-resid.iv 2> out/$c-tsk-resid.stats | tr -d '\n'; echo " $(awk '/Total/ {print $2}' out/$c-tsk-resid.stats)"; })"
-  else r="mix: $(tail -1 out/$c-tsk-mix.err)"; fi
-  printf '%-8s | %-22s | %-24s | %s\n' $c "$d" "$i" "$r"
+  i=$( (cat out/$c-static.txt; printf "$in") | "$IVM" run -d "$T" 2> out/$c-interp.stats | tr '\n' '/'); i="$i $(awk '/Total/ {print $2}' out/$c-interp.stats)"
+  if mixrun ../../tsk.fs out/$c-static.txt MAIN 0 out/$c-tsk-resid.fs; then
+    sed -i.bak 's/MAIN-0/MAIN/g' out/$c-tsk-resid.fs    # the entry is MAIN itself: no wrapper call
+    compile out/$c-tsk-resid.fs && r=$(run out/$c-tsk-resid.fs.iv "$in" r) || r="compile error"
+  else r="refused: $(tail -1 out/$c-tsk-resid.fs.err)"; fi
+  eval "rf=\${REFUSE_$c:-}"
+  if [ -n "$rf" ]; then case $r in *"$rf"*) echo "ok   $c refused as expected";; *) echo "FAIL $c: expected refusal '$rf', got $r"; fail=1;; esac; continue; fi
+  check $c "$(nof "$d")" direct "$d" "tsk RUN" "$i" residual "$r"
 done
+
+echo "== 3. tests/*.fs: golden | mix(tsk.fs, source)"
+for t in ../../tests/*.fs; do
+  n=$(basename $t .fs); case $n in err_*|fib) continue;; esac
+  { cat $t; echo; echo RUN; } > out/t-$n-static.txt
+  in=''; [ -f ../../tests/$n.in ] && in=$(cat ../../tests/$n.in | sed 's/$/\\n/' | tr -d '\n')
+  if mixrun ../../tsk.fs out/t-$n-static.txt MAIN 0 out/t-$n-resid.fs; then
+    sed -i.bak 's/MAIN-0/MAIN/g' out/t-$n-resid.fs
+    compile out/t-$n-resid.fs && r=$(run out/t-$n-resid.fs.iv "$in" r) || r="compile error"
+  else r="refused: $(tail -1 out/t-$n-resid.fs.err)"; fi
+  check $n "$(tr '\n' '/' < ../../tests/$n.out)" residual "$r"
+done
+exit $fail
