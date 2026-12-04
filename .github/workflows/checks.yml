@@ -47,7 +47,16 @@ jobs:
     needs: vine
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # The repository uses SHA-256 object names, which actions/checkout cannot fetch (it
+      # initializes a SHA-1 repository); git clone detects the format itself.
+      - name: Check out (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone --no-checkout "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}" .
+          git fetch --no-tags origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+          git log -1 --format='%H %s'
       - uses: actions/cache/restore@v4
         with:
           path: /home/runner/vine-dist
