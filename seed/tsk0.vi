@@ -1,0 +1,375 @@
+// tsk0: the seed. Reads an L0 program on stdin and writes `ivm:` Hedera on stdout, as
+// DESIGN.md's "L0: the kernel" specifies. Vine is only the host language: the output is IVM
+// nets, written directly. Used once, to compile tsk.fs; after the fixpoint it is not needed.
+//
+//   vine run seed/tsk0.vi < prog.fs > prog.iv && ivm run prog.iv
+
+// How a fragment ends: at `;` it delivers its stack to the word's outputs; inside an IF arm
+// it grafts the continuation.
+enum* End {
+  Ret(),
+  Graft(String),
+}
+
+// A dictionary entry: name, id, inputs, outputs.
+struct* Entry(String, N32, N32, N32);
+
+pub fn main(&io: &IO) {
+  let src = io.full_input();
+  let toks = tokenize(src as List[Char]);
+  let out = "";
+  let fresh = 0;
+  let dict: List[Entry] = [];
+  let next_id = 0;
+  let main_id = 0;
+  let found_main = false;
+  let errors = "";
+  while toks.pop_front() is Some(t) {
+    if t == ":" {
+      let name = toks.pop_front().or_use("");
+      let ins = 0;
+      let outs = 0;
+      if toks.pop_front().or_use("") != "(" {
+        errors ++= "// error: `{name}` needs a stack effect ( ... -- ... )\n";
+      }
+      let side = 0;
+      while toks.pop_front() is Some(e) and e != ")" {
+        when {
+          e == "--" { side = 1; }
+          side == 0 { ins += 1; }
+          _ { outs += 1; }
+        }
+      }
+      let id = next_id;
+      next_id += 1;
+      dict.push_front(Entry(name, id, ins, outs));
+      if name == "MAIN" {
+        main_id = id;
+        found_main = true;
+      }
+      let stack = wires(&fresh, ins);
+      let (term, depth) = frag(&out, &fresh, &toks, &dict, &errors, word_net(id), stack, End::Ret());
+      if term != ";" {
+        errors ++= "// error: `{name}` ends with `{term}`, not `;`\n";
+      }
+      if depth != outs {
+        errors ++= "// error: `{name}` leaves {depth} items, but its effect says {outs}\n";
+      }
+    } else {
+      errors ++= "// error: `{t}` outside a definition\n";
+    }
+  }
+  if found_main {
+    out ++= "iv:main \{\n  ^ = ivm:x(io0 io1)\n  ivm:graft[{word_net(main_id)}] = ivm:x(io0 io1)\n}\n";
+  } else {
+    errors ++= "// error: no MAIN\n";
+  }
+  io.print(errors ++ out);
+}
+
+fn word_net(id: N32) -> String {
+  ":t::w{id}"
+}
+
+fn wire(&fresh: &N32) -> String {
+  let w = "w{fresh}";
+  fresh += 1;
+  w
+}
+
+// n fresh wires, top of stack first.
+fn wires(&fresh: &N32, n: N32) -> List[String] {
+  let l = [];
+  while n > 0 {
+    l.push_back(wire(&fresh));
+    n -= 1;
+  }
+  l
+}
+
+// io alone for no items; otherwise ivm:x(io REST), REST = s1 or ivm:x(s1 REST').
+fn bundle(io: String, items: List[String]) -> String {
+  if items.len() == 0 {
+    io
+  } else {
+    "ivm:x({io} {rest(items)})"
+  }
+}
+
+fn rest(items: List[String]) -> String {
+  let first = items.pop_front().or_use("");
+  if items.len() == 0 { first } else { "ivm:x({first} {rest(items)})" }
+}
+
+fn pop(&stack: &List[String], &errors: &String, word: String) -> String {
+  match stack.pop_front() {
+    Some(w) { w }
+    None() {
+      errors ++= "// error: stack underflow at `{word}`\n";
+      "underflow"
+    }
+  }
+}
+
+// Compiles tokens into the net `name` until `;`, `ELSE` or `THEN` at this level, then ends
+// it as `end` says. An IF closes this net and continues in its continuation, so the
+// terminator and depth returned are those of the last fragment of the chain.
+fn frag(
+  &out: &String,
+  &fresh: &N32,
+  &toks: &List[String],
+  &dict: &List[Entry],
+  &errors: &String,
+  name: String,
+  stack: List[String],
+  end: End,
+) -> (String, N32) {
+  let io = wire(&fresh);
+  let o = wire(&fresh);
+  let lines = "  ^ = ivm:x({bundle(io, stack)} {o})\n";
+  while true {
+    let t = toks.pop_front().or_use(";");
+    when {
+      t == ";" or t == "ELSE" or t == "THEN" {
+        match end {
+          End::Ret() { lines ++= "  {o} = {bundle(io, stack)}\n"; }
+          End::Graft(k) { lines ++= "  ivm:graft[{k}] = ivm:x({bundle(io, stack)} {o})\n"; }
+        }
+        out ++= "{name} \{\n{lines}}\n\n";
+        return (t, stack.len());
+      }
+      t == "IF" {
+        let f = pop(&stack, &errors, t);
+        let i = wire(&fresh);
+        let then_ = "{name}::t{fresh}";
+        let else_ = "{name}::e{fresh}";
+        let cont = "{name}::k{fresh}";
+        fresh += 1;
+        lines ++= "  {f} = ivm:ext:merge[vi:n32:ne](ivm:n32#0 {i})\n";
+        lines ++= "  {i} = ivm:ext:merge[ivm:branch](ivm:branch[{else_}, {then_}] ivm:x({bundle(io, stack)} {o}))\n";
+        out ++= "{name} \{\n{lines}}\n\n";
+        let d = stack.len();
+        let (t1, d1) = frag(&out, &fresh, &toks, &dict, &errors, then_, wires(&fresh, d), End::Graft(cont));
+        let d2 = d;
+        if t1 == "ELSE" {
+          let (t2, d2_) = frag(&out, &fresh, &toks, &dict, &errors, else_, wires(&fresh, d), End::Graft(cont));
+          d2 = d2_;
+          if t2 != "THEN" {
+            errors ++= "// error: ELSE arm ends with `{t2}`, not THEN\n";
+          }
+        } else {
+          if t1 != "THEN" {
+            errors ++= "// error: IF arm ends with `{t1}`, not THEN\n";
+          }
+          let s = wires(&fresh, d);
+          let io2 = wire(&fresh);
+          let o2 = wire(&fresh);
+          out ++= "{else_} \{\n  ^ = ivm:x({bundle(io2, s)} {o2})\n  ivm:graft[{cont}] = ivm:x({bundle(io2, s)} {o2})\n}\n\n";
+        }
+        if d1 != d2 {
+          errors ++= "// error: IF arms leave {d1} and {d2} items\n";
+        }
+        return frag(&out, &fresh, &toks, &dict, &errors, cont, wires(&fresh, d1), end);
+      }
+      t == "(" {
+        while toks.pop_front() is Some(c) and c != ")" {}
+      }
+      t == "DUP" {
+        let a = pop(&stack, &errors, t);
+        let c = wire(&fresh);
+        let d = wire(&fresh);
+        lines ++= "  {a} = ivm:y({c} {d})\n";
+        stack.push_front(d);
+        stack.push_front(c);
+      }
+      t == "DROP" {
+        let a = pop(&stack, &errors, t);
+        lines ++= "  {a} = ivm:eraser\n";
+      }
+      t == "SWAP" {
+        let b = pop(&stack, &errors, t);
+        let a = pop(&stack, &errors, t);
+        stack.push_front(b);
+        stack.push_front(a);
+      }
+      t == "OVER" {
+        let b = pop(&stack, &errors, t);
+        let a = pop(&stack, &errors, t);
+        let c = wire(&fresh);
+        let d = wire(&fresh);
+        lines ++= "  {a} = ivm:y({c} {d})\n";
+        stack.push_front(c);
+        stack.push_front(b);
+        stack.push_front(d);
+      }
+      t == "ROT" {
+        let c = pop(&stack, &errors, t);
+        let b = pop(&stack, &errors, t);
+        let a = pop(&stack, &errors, t);
+        stack.push_front(b);
+        stack.push_front(c);
+        stack.push_front(a);
+      }
+      t == "+" or t == "-" or t == "*" or t == "=" or t == "<" {
+        let op = when {
+          t == "+" { "add" }
+          t == "-" { "sub" }
+          t == "*" { "mul" }
+          t == "=" { "eq" }
+          _ { "lt" }
+        };
+        let b = pop(&stack, &errors, t);
+        let a = pop(&stack, &errors, t);
+        let c = wire(&fresh);
+        lines ++= "  {a} = ivm:ext:merge[vi:n32:{op}]({b} {c})\n";
+        stack.push_front(c);
+      }
+      t == "/MOD" {
+        let b = pop(&stack, &errors, t);
+        let a = pop(&stack, &errors, t);
+        let a1 = wire(&fresh);
+        let a2 = wire(&fresh);
+        let b1 = wire(&fresh);
+        let b2 = wire(&fresh);
+        let r = wire(&fresh);
+        let q = wire(&fresh);
+        lines ++= "  {a} = ivm:y({a1} {a2})\n  {b} = ivm:y({b1} {b2})\n";
+        lines ++= "  {a1} = ivm:ext:merge[vi:n32:rem]({b1} {r})\n  {a2} = ivm:ext:merge[vi:n32:div]({b2} {q})\n";
+        stack.push_front(r);
+        stack.push_front(q);
+      }
+      t == "PAIR" {
+        let b = pop(&stack, &errors, t);
+        let a = pop(&stack, &errors, t);
+        let p = wire(&fresh);
+        lines ++= "  {p} = ivm:x({a} {b})\n";
+        stack.push_front(p);
+      }
+      t == "UNPAIR" {
+        let p = pop(&stack, &errors, t);
+        let a = wire(&fresh);
+        let b = wire(&fresh);
+        lines ++= "  {p} = ivm:x({a} {b})\n";
+        stack.push_front(a);
+        stack.push_front(b);
+      }
+      t == "KEY" {
+        let c = wire(&fresh);
+        let io2 = wire(&fresh);
+        lines ++= "  {io} = ivm:ext:split[root:io:read_char]({c} {io2})\n";
+        io = io2;
+        stack.push_front(c);
+      }
+      t == "EMIT" {
+        let c = pop(&stack, &errors, t);
+        let io2 = wire(&fresh);
+        lines ++= "  {io} = ivm:ext:merge[root:io:print_char]({c} {io2})\n";
+        io = io2;
+      }
+      is_dotq(t) {
+        let cs = t as List[Char];
+        cs.pop_front();
+        cs.pop_front();
+        while cs.pop_front() is Some(ch) {
+          let io2 = wire(&fresh);
+          let code = ch as N32;
+          lines ++= "  {io} = ivm:ext:merge[root:io:print_char](ivm:n32#{code} {io2})\n";
+          io = io2;
+        }
+      }
+      is_number(t) {
+        let w = wire(&fresh);
+        lines ++= "  {w} = ivm:n32#{t}\n";
+        stack.push_front(w);
+      }
+      _ {
+        match lookup(dict, t) {
+          Some(Entry(_, id, ins, outs)) {
+            let args = [];
+            let n = ins;
+            while n > 0 {
+              args.push_back(pop(&stack, &errors, t));
+              n -= 1;
+            }
+            let results = wires(&fresh, outs);
+            let io2 = wire(&fresh);
+            lines ++= "  ivm:graft[{word_net(id)}] = ivm:x({bundle(io, args)} {bundle(io2, results)})\n";
+            io = io2;
+            let r = results.reversed();
+            while r.pop_front() is Some(w) {
+              stack.push_front(w);
+            }
+          }
+          None() {
+            errors ++= "// error: unknown word `{t}`\n";
+          }
+        }
+      }
+    }
+  }
+  ("", 0)
+}
+
+fn lookup(dict: List[Entry], name: String) -> Option[Entry] {
+  while dict.pop_front() is Some(Entry(n, id, ins, outs)) {
+    if n == name {
+      return Some(Entry(n, id, ins, outs));
+    }
+  }
+  None()
+}
+
+fn is_number(t: String) -> Bool {
+  let cs = t as List[Char];
+  if cs.len() == 0 {
+    return false;
+  }
+  while cs.pop_front() is Some(c) {
+    if c < '0' or c > '9' {
+      return false;
+    }
+  }
+  true
+}
+
+// A `."` token carries its text: `."` followed by the characters up to the closing quote.
+fn is_dotq(t: String) -> Bool {
+  let cs = t as List[Char];
+  cs.len() >= 2 and cs.pop_front().or_use(' ') == '.' and cs.pop_front().or_use(' ') == '"'
+}
+
+// Splits on whitespace. `\` skips to the end of the line. `."` takes the text up to the next
+// `"` (after one space) into the same token.
+fn tokenize(cs: List[Char]) -> List[String] {
+  let toks = [];
+  let cur: List[Char] = [];
+  while cs.pop_front() is Some(c) {
+    if c == ' ' or c == '\n' or c == '\t' or c == '\r' {
+      if cur.len() > 0 {
+        let word = cur as String;
+        cur = [];
+        when {
+          word == "\\" {
+            if c != '\n' {
+              while cs.pop_front() is Some(d) and d != '\n' {}
+            }
+          }
+          word == ".\"" {
+            let text: List[Char] = ['.', '"'];
+            while cs.pop_front() is Some(d) and d != '"' {
+              text.push_back(d);
+            }
+            toks.push_back(text as String);
+          }
+          _ { toks.push_back(word); }
+        }
+      }
+    } else {
+      cur.push_back(c);
+    }
+  }
+  if cur.len() > 0 {
+    toks.push_back(cur as String);
+  }
+  toks
+}

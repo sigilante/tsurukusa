@@ -222,7 +222,7 @@ compile (Wheeler), which is the stronger form of trust.
 | S2 | Read `ivy/src/engine.rs` to see whether Vine's optimizer can evaluate the interpreter applied to constant source (Poet's long shot) | It does not handle extrinsics or branches | **passed**, 2026-12-04 |
 | S3 | A Hedera interpreter written by hand: read `2 3 + .` from stdin, with an `ivm:list` stack and n-way dispatch, and print `5` | More than about 300 lines, or misery | 1–2 days |
 | S4 | Wire mode on S3: the same interpreter prints a `.iv` for `2 3 + .`, which `ivm` runs to print `5` | The output does not run | 1 day |
-| S5a | The seed: compiles exactly L0 to `ivm:` Hedera. Golden tests: `SQ`, `FIB`, `.`, `cat`, nested `IF`, string equality on lists | A golden test fails | days |
+| S5a | The seed: compiles exactly L0 to `ivm:` Hedera. Golden tests: `SQ`, `FIB`, `.`, `cat`, nested `IF`, string equality on lists | A golden test fails | **done**, 2026-12-04 |
 | S5b | `tsk.fs`, the compiler in L0 (about 300 lines) | — | days |
 | S5c | Fixpoint: seed → `tsk1.iv`; `tsk1` on `tsk.fs` → `tsk2.iv`; `tsk2` on `tsk.fs` → `tsk3.iv`; require `tsk2.iv` = `tsk3.iv` byte for byte | They differ | — |
 
@@ -275,6 +275,50 @@ enum stack), built with `vine build --opt-all`:
 So Futamura's first projection works with a tool we already have: **a Forth interpreter
 written in Vine, plus Vine's optimizer, is a Forth compiler.** This changes the seed question
 (see below).
+
+### S5a: the seed (`seed/tsk0.vi`, `tests/`)
+
+`seed/tsk0.vi` is about 380 lines of Vine. It reads L0 on stdin and writes `ivm:` Hedera on
+stdout, as specified in "L0: the kernel". Vine is only its host language: it emits no `vi:`
+nets and does not use Vine's optimizer.
+
+`tests/run.sh` checks two kinds of test. All pass at Vine `cf0c325`.
+
+Programs that must run, with their output checked against golden files:
+- `sq`;
+- `fib`: FIB and a recursive decimal `.`;
+- `cat`: stdin to stdout, using `KEY`/`EMIT` and the end-of-input value;
+- `nested`: `IF`s nested in both arms, and an `IF` without `ELSE`;
+- `strings`: lists built from `PAIR`, a recursive `STR=`, and `."`.
+
+Programs the seed must refuse, each with its message:
+- the wrong stack effect;
+- unequal `IF` arms;
+- an unknown word;
+- stack underflow.
+
+Compiled FIB against the hand-written one of S1 (`ivm run -d`):
+
+| n | total | depth | breadth | total, compiled ÷ by hand |
+|---:|---:|---:|---:|---:|
+| 10 | 2,867 | 124 | 23 | 1.77 |
+| 20 | 350,327 | 246 | 1,424 | 1.78 |
+| 25 | 3,884,649 | 307 | 12,653 | 1.78 |
+
+Threading `IO` through every word costs no parallelism. FIB does no I/O, so its `IO` is
+only a wire through each call, and the two recursive calls still run at once. Depth grows
+about 12 per step of n, against 10 by hand. The 1.78× overhead comes from:
+- the bundles at each call;
+- the fragments of each `IF`;
+- the `ne 0` before each branch;
+- passing `IO`.
+
+Cutting it (passing `IO` only through words that use it, keeping a flag that is already 0/1
+as it is) is later work, not part of the kernel.
+
+Vine quirks met on the way: `loop` does not repeat without `continue` (use `while true`);
+there is no `else if` (use `when`); `\{` escapes a brace in a string; lists have no
+`pop_back`.
 
 ### S2b: the limits of the optimizer as compiler (`spikes/s2b/`)
 
