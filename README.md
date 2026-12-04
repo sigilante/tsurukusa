@@ -4,6 +4,8 @@ A Forth built for the [IVM](https://github.com/VineLang/vine), reducing to Heder
 Each word compiles to a net, so the data stack disappears at compile time and independent work
 runs in parallel without being scheduled.
 
+<img width="432" height="266" alt="image" src="https://github.com/user-attachments/assets/ebc86cc8-40fa-408c-8126-490d69c2f899" />
+
 State: L0, the kernel language, is self-hosting. `tsk.fs` is the compiler written in L0;
 `boot/tsk.iv` is that compiler as an IVM net, and it compiles `tsk.fs` back to itself byte for
 byte. The same program interprets L0 when the source is followed by `RUN`: one evaluator,
