@@ -118,7 +118,7 @@ to be an *interpreter*.
 3. **A Python seed thrown away after the fixpoint.** This is the shape of OCaml's `boot/`.
    Ruled out unless 1 and 2 both fail.
 
-Recommendation (revised after S2): seed 2 has become cheap. An *interpreter* in Vine plus `vine build --opt-all` is the compiler, with no compiler code to write. Try that first (S2b: recursive words and text input), and keep 1 as the stretch goal for a seed that trusts only `ivm`. If both
+Recommendation (revised after S2b): seed 2, written as compile-by-running, in Vine. That is an evaluator whose wire dictionary writes Hedera, with an explicit `ivm:branch` for each `IF` and a named net for each word. The optimizer alone does not compile run-time control (S2b). Candidate 1 stays the stretch goal for a seed that trusts only `ivm`. If both
 seeds exist one day, compiling with each and comparing the resulting nets is a diverse double
 compile (Wheeler), which is the stronger form of trust.
 
@@ -183,13 +183,37 @@ So Futamura's first projection works with a tool we already have: **a Forth inte
 written in Vine, plus Vine's optimizer, is a Forth compiler.** This changes the seed question
 (see below).
 
-Not yet tested:
-- **Recursive words.** The optimizer expands grafts eagerly under `--opt-limit`. A Forth word
-  that recurses on a value known only at run time must leave a residual call rather than
-  unroll without end.
-- **Source given as text.** Here the program is a Vine enum constant. Tokenizing a constant
-  string must fold too.
-- **Scale.** How long the optimizer takes on a program of real size.
+### S2b: the limits of the optimizer as compiler (`spikes/s2b/`)
+
+1. **Recursive words with run-time control: not specialized** (`rec.vi`). The interpreter
+   gains `IF`, `SWAP`, `-`, `<` and calls into a dictionary, and runs FIB with n read at run
+   time. It is correct (FIB 9 = 34), and `--opt-all` finishes in 0.21 s. But 58 references
+   to `run` remain, and raising `--opt-limit` to 100,000 changes nothing.
+
+   The cause is that a run-time `if` compiles each arm to its own global net, the optimizer
+   works one net at a time, and the arm's program reaches that net only at run time. Partial
+   evaluation would need one specialized residual function per word (a polyvariant
+   specializer), and the engine has none.
+
+   Building both arms as closures where their programs are constant fails to type-check:
+   each Vine closure has its own type, so a run-time `if` cannot choose between two of them
+   (`rec2.vi`).
+2. **Source as text: folds completely** (`text.vi`). The program `"DUP * 3 +"` is parsed from
+   a constant string by `pop_front`, string comparison and decimal conversion. After
+   `--opt-all`, nothing of `parse`, `digits`, `run` or `top` remains. The compiled program
+   matches S2's (the two outputs differ only in what `main` prints), and on `7` it prints
+   3028.
+3. **Scale: fine** (`scale*.vi`). Repeating `DUP * 3 +` 10, 100 and 1,000 times (up to 4,000
+   words) builds in 0.23, 0.23 and 0.39 s. Each output has exactly N multiplies, and each
+   result equals a Python check of x ↦ x² + 3 mod 2³² from 55.
+
+**What S2 and S2b settle.** Vine's optimizer compiles away an interpreter wherever control
+is static: straight-line words, and parsing constant source. It does not where control
+depends on run-time values, which is where every interesting Forth word lives (`IF`,
+recursion). So the optimizer is not the compiler. The compiler must emit code for control
+explicitly, which is the Poet's "compile by running", with a dictionary whose values are
+wires. The optimizer is still useful underneath it: whatever the compiler emits as `vi:`
+nets is constant-folded for free.
 
 Caveat: this compiler runs inside the Vine compiler (Rust), not on the IVM. It is a seed, not
 the self-hosting stage.
