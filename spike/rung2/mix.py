@@ -423,9 +423,12 @@ class State:
                 i = max(k for k in range(region) if self.res[k] == v)
                 d = len(self.res) - 1 - i
                 remaining[v] -= 1
-                if remaining[v] > 0 and d >= 2 and placed == 0:
-                    # Nothing placed yet: move the slot up (free for depth 2) and copy it
-                    # there, as `ROT DUP`, rather than copy it from below with PAIR/UNPAIR.
+                if remaining[v] > 0 and d >= 2 and placed == 0 and fixed == 0:
+                    # Nothing placed yet, and no operand already in place on top: move the
+                    # slot up (free for depth 2) and copy it there, as `ROT DUP`, rather than
+                    # copy it from below with PAIR/UNPAIR. (With an operand in place on top,
+                    # the move put the slot above it, and the operation took the slot twice:
+                    # `ROT DUP =` in rung 3's self-application compared a value with itself.)
                     self.emit(*roll(d), 'DUP')
                     self.res.append(self.res.pop(i))
                     self.res.append(v)
@@ -469,7 +472,7 @@ class State:
                         i = max(x for x in range(len(res) - k) if res[x] == r[1])
                         d = len(res) - 1 - i
                         rem[r[1]] -= 1
-                        if rem[r[1]] > 0 and d >= 2 and k == 0:
+                        if rem[r[1]] > 0 and d >= 2 and k == 0 and fixed == 0:
                             c += roll(d).count('PAIR') + 1
                             res.append(res.pop(i))
                             res.append(r[1])
