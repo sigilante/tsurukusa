@@ -197,8 +197,8 @@ What the first attempts showed:
   forced words do not nest. More than 64 forced words now means "grows in structure". The
   most any case needs is 31.
 
-The results, over all 172 runs (151 to 159 comparable against online, depending on the
-variant):
+The results, over all 172 runs (160 have a residual under both specializers to compare; the
+geometric means are over the runs whose ratio column parsed, 151 and 159):
 
 | Variant | Checks passed | Against online: less / same / more | Geometric mean, worst | Against direct: less / same / more |
 |---|---|---|---|---|
