@@ -545,3 +545,37 @@ subject's program. Changes 1 and 4 tell the outer `mix` facts it could not find 
 length, the letters' range); 4 is general, 1 is a stand-in for what an offline outer would
 know from a binding-time analysis of `mix.fs`. `toyr.fs` (the toy interpreter) is untried
 with these changes.
+
+## Net reduction with an open port (2026-12-06)
+
+The Poet's idea 8 (no `mix` at all): reduce the interpreter's net with the program fixed
+and n left as a free port, and read the normal form as the compiled program. Files:
+`netpe/` (`run.sh`, `openport.py`, `micro3.fs`, `results.log`).
+
+**The IVM itself cannot.** `ivm run` refuses a net with an unconnected wire
+(`DisconnectedWire`), and it prints nothing of the net it ends with. The test therefore
+uses `inets`, which follows the IVM's rules (it matched `ivm run`'s interaction counts on
+19 programs), accepts free ports and prints the final net.
+
+**The subject.** `micro3.fs` is `micro2.fs` with the program `iids` built as a literal list
+instead of read with `KEY` (`inets` has no `read_char`), and words that take n on the stack.
+
+**Results**, each a normal form with nothing left to reduce:
+- `SPEC` (`P RUNP`) with n free: 245 interactions, leaving `out = (n + 1 + 1) * 2`, then
+  duplicated and squared. No trace of the interpreter is left: this is the first
+  projection, by plain reduction.
+- `SPECP` (`P RUNP .`) with n free: 248 interactions. The same arithmetic, then the first
+  comparison in `.` (`n < 10`) waits on n, leaving a branch whose arms are references to
+  `.`'s own continuation nets. Code after a test on a free value stays unspecialized.
+- `RUNP` with the program and n free: 4 interactions. It stops at the first test of the
+  list's tag. With the program free, every branch of the interpreter waits on it, so
+  reduction does nothing toward the second projection.
+
+**What it shows.** Where the interpreter's control depends only on the program, reducing
+its net with the run-time input open is a complete first projection for micro, at a
+cost of a few hundred interactions. It confirms S2's finding from the other side: what
+reduction lacks is a residual for code after a dynamic test, and it lacks it most
+for the second projection, where nearly everything is a dynamic test. The residual is a
+net, not L0 text, so it has no object language to feed back to `mix` or to `tsk`. It does
+not show what happens when the interpreted program loops on run-time data (micro's
+programs cannot), where the arms would refer to the interpreter's own words.

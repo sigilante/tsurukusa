@@ -1,0 +1,14 @@
+== ivm run (n = 3): 100
+== SPEC (P RUNP), n free
+# normal, 245 interactions, flags []
+io = io_
+s1 = fn vi:n32:add (val 1 fn vi:n32:add (val 1 fn vi:n32:mul (val 2 comb 1 (w1 fn vi:n32:mul (w1 out)))))
+== SPECP (P RUNP .), n free
+# normal, 248 interactions, flags []
+out = val 0
+s1 = fn vi:n32:add (val 1 fn vi:n32:add (val 1 fn vi:n32:mul (val 2 comb 1 (w1 fn vi:n32:mul (w1 comb 1 (fn vi:n32:lt (val 10 fn vi:n32:ne (val 0 fn ivm:branch (val ['tsk:w7::e139', 'tsk:w7::t139'] comb 0 (comb 0 (io w2) io_)))) w2))))))
+== RUNP, program and n free
+# normal, 4 interactions, flags []
+s1 = comb 0 (fn vi:n32:eq (val 0 fn vi:n32:ne (val 0 fn ivm:branch (val ['tsk:w4::e86', 'tsk:w4::t86'] comb 0 (comb 0 (io comb 0 (w1 s2)) comb 0 (io_ out))))) w1)
+== ivm run on a net with an unconnected wire:
+DisconnectedWire("w1")
