@@ -1,0 +1,24 @@
+# counter-toy.fs: 708 decisions at 153 points
+# counters-toy.fs: 1789 decisions at 210 points
+# evenodd-toy.fs: 1650 decisions at 164 points
+# fib-toy.fs: 1403 decisions at 176 points
+# rotover-toy.fs: 1874 decisions at 197 points
+# sumsq-toy.fs: 1472 decisions at 188 points
+# twins-toy.fs: 922 decisions at 150 points
+
+points with a decision: 305; one decision: 301; several: 4; items never reached: 198 of 503
+by kind (one / several): * 0/1, + 1/0, - 3/0, /MOD 1/0, < 1/0, = 18/0, EMIT 1/0, UNPAIR 11/0, call 245/3, if 20/0
+
+Points with several decisions:
+  CALL:14
+        7 runs  unfold
+        6 runs  residual
+  P-MUL:4
+        3 runs  * residual
+        1 runs  * now
+  STEP:5e3t2
+        7 runs  unfold
+        3 runs  residual
+  STEP:5t2
+        7 runs  unfold
+        2 runs  residual

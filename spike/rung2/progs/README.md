@@ -31,3 +31,4 @@ left out.
 | `witch-div` | A static `/MOD` by zero in an arm never taken (was a Python crash) |
 | `witch-sem`, `witch-sem2` | 32-bit wraparound and division by zero, static and dynamic |
 | `witch-many10` | Ten independent recursive words: ten restarts (slow) |
+| `place-fixed` | An operand already in place on top while the other, still wanted, sits at depth 2 (rung 3, 2026-12-05: `ROT DUP` lifted it above the first, and the operation took it twice; the cost model crashed) |
