@@ -197,12 +197,12 @@ What the first attempts showed:
   forced words do not nest. More than 64 forced words now means "grows in structure". The
   most any case needs is 31.
 
-The results, over all 172 runs (160 have a residual under both specializers to compare; the
-geometric means are over the runs whose ratio column parsed, 151 and 159):
+The results, over all 172 runs (160 of them have a residual under both specializers to
+compare):
 
 | Variant | Checks passed | Against online: less / same / more | Geometric mean, worst | Against direct: less / same / more |
 |---|---|---|---|---|
-| Every call at the point is a residual word | 163 | 28 / 24 / 108 | 1.08×, 11.2× | 133 / 13 / 9 |
+| Every call at the point is a residual word | 163 | 28 / 24 / 108 | 1.10×, 11.2× | 133 / 13 / 9 |
 | Only calls under dynamic control (inside a residual `IF`) | 171 | 4 / 33 / 123 | 1.06×, 1.21× | 106 / 48 / 1 |
 
 - **The first variant** gives static programs a chain of empty residual words. For example,

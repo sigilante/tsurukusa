@@ -46,6 +46,9 @@ def main():
         worst.append((rb / ra, name))
     for k, (lt, eq, gt) in tally.items():
         print(f'B {k}: less {lt}, same {eq}, more {gt}')
+    import math
+    print(f'B/A over {len(worst)} runs: geometric mean {math.exp(sum(math.log(r) for r, _ in worst) / len(worst)):.3f}, '
+          f'max {max(r for r, _ in worst):.3f}')
     worst.sort(reverse=True)
     print('largest B/A:', ', '.join(f'{n} {r:.3f}' for r, n in worst[:5]))
 
