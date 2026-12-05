@@ -72,6 +72,20 @@ PRIMS = {'DUP', 'DROP', 'SWAP', 'OVER', 'ROT', '+', '-', '*', '=', '<', '/MOD',
 M32 = 0xFFFFFFFF
 NUM = ('S', 'C')
 GROWTH = 1000   # nested unfoldings of one word under dynamic control before refusing
+# Generalizing structure instead (rung 3's self-application; off unless MIX_GEN_STRUCT is
+# set): after this many nested unfoldings (MIX_GEN_STRUCT=1 means 200).
+_gs = __import__('os').environ.get('MIX_GEN_STRUCT', '')
+GEN_STRUCT = 0 if not _gs else 200 if _gs == '1' else int(_gs)
+# Join the arms of a dynamic IF at its THEN, when they agree on everything static, and
+# specialize the rest of the body once, instead of each arm with the rest (off unless
+# MIX_JOIN_THEN=1). Sequences of such IFs then cost code in proportion to their number, not
+# 2 to its power. (Joining at every THEN lost the first projection on tsk.fs, whose IF-N
+# picks the arm's static items inside the IF and runs them after THEN.)
+JOIN_THEN = bool(__import__('os').environ.get('MIX_JOIN_THEN'))
+# MIX_STATIC_EOF=1: the static input is the whole input; KEY past its end is EOF, statically.
+STATIC_EOF = bool(__import__('os').environ.get('MIX_STATIC_EOF'))
+TRACE = bool(__import__('os').environ.get('MIX_TRACE'))   # progress lines on stderr
+T0 = __import__('time').time()
 
 
 # ---------------------------------------------------------------- parsing
@@ -191,7 +205,7 @@ def leaves(v, out):
     roll: the Witchhunter's four.fs.) Every traversal that lays out slots uses this order."""
     if v[0] == 'V':
         out.append(v[1])
-    elif v[0] == 'P':
+    elif v[0] == 'P' and skel(v) is not v:     # a fully static pair has no leaves
         leaves(v[2], out)
         leaves(v[1], out)
     return out
@@ -259,6 +273,26 @@ def msg(a, k):
         l, r = msg(a[1], k[1]), msg(a[2], k[2])
         return None if l is None or r is None else ('P', l, r)
     return VSK
+
+
+def gen_struct_n(a, k, strict=True):
+    """The common skeleton of a and k, and how many dynamic leaves it introduced: equal parts
+    kept, counters ('C') that differ and parts whose structure differs made dynamic. Strict:
+    None if a number from the program differs (as msg), when k did not grow out of a; not
+    strict, that number is made dynamic too (L0 data tags its structure with numbers: a list
+    that grew differs from its ancestor in a tag, NIL's 0 against a cell's 1)."""
+    if a is k or a == k:
+        return k, 0
+    if a[0] in NUM and k[0] in NUM:
+        if a[1] == k[1]:
+            return ('S', k[1]), 0
+        return ((VSK, 1) if 'C' in (a[0], k[0]) or not strict else None)
+    if a[0] == 'P' and k[0] == 'P':
+        l, r = gen_struct_n(a[1], k[1], strict), gen_struct_n(a[2], k[2], strict)
+        if l is None or r is None:
+            return None
+        return ('P', l[0], r[0]), l[1] + r[1]
+    return VSK, 1
 
 
 def matches(g, k):
@@ -423,9 +457,12 @@ class State:
                 i = max(k for k in range(region) if self.res[k] == v)
                 d = len(self.res) - 1 - i
                 remaining[v] -= 1
-                if remaining[v] > 0 and d >= 2 and placed == 0:
-                    # Nothing placed yet: move the slot up (free for depth 2) and copy it
-                    # there, as `ROT DUP`, rather than copy it from below with PAIR/UNPAIR.
+                if remaining[v] > 0 and d >= 2 and placed == 0 and fixed == 0:
+                    # Nothing placed yet, and no operand already in place on top: move the
+                    # slot up (free for depth 2) and copy it there, as `ROT DUP`, rather than
+                    # copy it from below with PAIR/UNPAIR. (With an operand in place on top,
+                    # the move put the slot above it, and the operation took the slot twice:
+                    # `ROT DUP =` in rung 3's self-application compared a value with itself.)
                     self.emit(*roll(d), 'DUP')
                     self.res.append(self.res.pop(i))
                     self.res.append(v)
@@ -469,7 +506,7 @@ class State:
                         i = max(x for x in range(len(res) - k) if res[x] == r[1])
                         d = len(res) - 1 - i
                         rem[r[1]] -= 1
-                        if rem[r[1]] > 0 and d >= 2 and k == 0:
+                        if rem[r[1]] > 0 and d >= 2 and k == 0 and fixed == 0:
                             c += roll(d).count('PAIR') + 1
                             res.append(res.pop(i))
                             res.append(r[1])
@@ -512,12 +549,19 @@ class Mix:
         self.defs = {}         # name -> (ins, outs, code)
         self.fresh = itertools.count()
         self.unfolding = []
+        self.unf_by = {}       # (name, inp) -> its entries of unfolding, in order (for call)
         self.saw_bottom = False
         self.generalized = 0
 
     def note(self, item, st):
         """Called before each item is specialized; a no-op here. spike/rung3/trace.py
         overrides it to record the decisions mix makes at each program point."""
+
+    def _push(self, key, nk):
+        self.unf_by.setdefault((key[0], key[2]), []).append((key, self.dyn, nk))
+
+    def _pop(self, key):
+        self.unf_by[(key[0], key[2])].pop()
 
     def name_of(self, key):
         if key not in self.names:
@@ -531,10 +575,12 @@ class Mix:
         params = [x for a in args for x in leaves(a, [])]
         st = State(args, list(params), [], key[2])
         self.unfolding.append((key, self.dyn))
+        self._push(key, norm_key(key))
         try:
             st = self.seq(w.body, st, 0, w.outs)
         finally:
             self.unfolding.pop()
+            self._pop(key)
         if key != self.root and st.inp != key[2]:
             raise SystemExit(f'{key[0]}: a residual word reads static input')
         outs = st.ast
@@ -609,12 +655,18 @@ class Mix:
                 n = st.place([req_of(f)], self.fresh)
                 st.consume(n)
                 st.gc()
+                if JOIN_THEN:
+                    # Join at THEN when the arms agree on everything static, so the rest is
+                    # specialized once and loses nothing; else each arm takes the rest.
+                    st2 = self.dyn_if(it[1], it[2], st.copy(), None, outs, then_join=True)
+                    if st2 is not None:
+                        return self.seq(rest, st2, base, outs)
                 return self.dyn_if(it[1] + rest, it[2] + rest, st, base, outs)
             else:
                 raise SystemExit(f'bad item {it}')
         return st
 
-    def dyn_if(self, then, els, st, base, outs):
+    def dyn_if(self, then, els, st, base, outs, then_join=False):
         arms = []
         self.dyn += 1
         try:
@@ -633,8 +685,18 @@ class Mix:
             raise Bottom()
         if a is None or b is None:
             return a or b
-        beneath = st.ast[:base]
-        assert a.ast[:base] == beneath and b.ast[:base] == beneath
+        if then_join and ([norm(skel(x)) for x in a.ast] != [norm(skel(x)) for x in b.ast]
+                          or a.inp != b.inp):
+            return None
+        if base is None:
+            # Joining at THEN: the part of the stack identical in both arms stays as it is.
+            base = 0
+            while base < min(len(a.ast), len(b.ast)) and a.ast[base] == b.ast[base]:
+                base += 1
+            beneath = a.ast[:base]
+        else:
+            beneath = st.ast[:base]
+            assert a.ast[:base] == beneath and b.ast[:base] == beneath
         oa, ob = a.ast[base:], b.ast[base:]
         shape = [join_skel(skel(x), skel(y)) for x, y in zip(oa, ob)]
         under = set(x for v in beneath for x in leaves(v, []))
@@ -699,6 +761,8 @@ class Mix:
             if st.inp < len(self.input):
                 a.append(('S', ord(self.input[st.inp])))
                 st.inp += 1
+            elif STATIC_EOF:
+                a.append(('S', 4294967295))
             else:
                 self.residual(st, [], 'KEY', 1)
 
@@ -713,9 +777,18 @@ class Mix:
         st.gc()
 
     def find_memo(self, key):
+        if len(self.memo) != getattr(self, '_mnlen', -1):
+            self._mnames, self._mnlen = {g[0] for g in self.memo}, len(self.memo)
+        if key[0] not in self._mnames:
+            return None
         n = norm_key(key)
         if n in self.memo:
             return n
+        if self.dyn == 0:
+            # Under static control a generalization is never reused: it would make static data
+            # dynamic where nothing forced it (rung 3: the parser's REV of its last token,
+            # matched against the REVONTO generalized for READ-ALL's dynamic input).
+            return None
         cands = [g for g in self.memo if g[0] == key[0] and g[2] == key[2]
                  and len(g[1]) == len(key[1])
                  and all(matches(a, b) for a, b in zip(g[1], key[1]))]
@@ -742,13 +815,47 @@ class Mix:
             st.gc()
             return
         nk = norm_key(key)
-        same = [(u, d) for u, d in self.unfolding if u[0] == name and u[2] == key[2]]
+        # The open unfoldings of name at this input position. Along the stack dyn never
+        # decreases, so under static control (dyn 0) none was entered under a dynamic IF
+        # from here, and the checks below that look only at those can be skipped.
+        open_ = self.unf_by.get((name, key[2]), ())
+        same = [(u, d) for u, d, _ in open_] if self.dyn else []
+        # Rung 3 (MIX_GEN_STRUCT=1): after GEN_STRUCT nested unfoldings of one word under
+        # dynamic control, generalize instead of refusing: arguments whose shape differs from
+        # the nearest such unfolding's become wholly dynamic, and the call is memoized.
+        under = [u for u, d in same if d < self.dyn]
+        if GEN_STRUCT and len(under) > GEN_STRUCT:
+            # Only against an ancestor this call grew out of (no number from the program
+            # differs: gen_struct_n), and of those the nearest in content (fewest new dynamic
+            # leaves): a word that nests for many reasons (mix.fs's SEQ, once per item of
+            # every body it specializes) is generalized only where it repeats, and only in
+            # what grows.
+            best = None
+            # Past 4 times as deep with no such ancestor, any ancestor will do.
+            for strict in ((True, False) if len(under) > 4 * GEN_STRUCT else (True,)):
+                for u in under:
+                    pairs = [gen_struct_n(a, b, strict) for a, b in zip(u[1], key[1])]
+                    if any(x is None for x in pairs):
+                        continue
+                    n = sum(c for _, c in pairs)
+                    if best is None or n < best[0]:
+                        best = (n, tuple(g for g, _ in pairs))
+                if best:
+                    break
+            gen = best[1] if best else None
+            g = (name, gen, key[2])
+            if gen is not None and g not in self.memo:
+                self.memo.add(g)
+                self.why = 'gen_struct'
+                self.generalized += 1
+                raise Restart()
         if len(same) > GROWTH and sum(1 for _, d in same if d < self.dyn) > GROWTH:
             raise SystemExit(f'{name}: more than {GROWTH} nested unfoldings under dynamic '
                              'control: static data grows in structure, and generalizing '
                              'structure is not implemented')
-        if any(norm_key(u) == nk for u, _ in same):
+        if any(n == nk for _, _, n in open_):
             self.memo.add(nk)
+            self.why = 'repeat'
             raise Restart()
         ks = None
         for u, d in reversed(same):
@@ -760,16 +867,19 @@ class Mix:
             gen = [msg(a, b) for a, b in zip(u[1], key[1])]
             if all(x is not None for x in gen):
                 self.memo.add((name, tuple(gen), key[2]))
+                self.why = 'msg'
                 self.generalized += 1
                 raise Restart()
         if len(self.unfolding) > 20000:
             raise SystemExit('unfolding too deep: generalization needed')
         self.unfolding.append((key, self.dyn))
+        self._push(key, nk)
         try:
             base = len(st.ast) - w.ins
             st2 = self.seq(w.body, st, base, w.outs)
         finally:
             self.unfolding.pop()
+            self._pop(key)
         st.ast, st.res, st.code = st2.ast, st2.res, st2.code
 
     def inst_out(self, sk, st):
@@ -811,8 +921,19 @@ class Mix:
                             self.saw_bottom = True
             except Restart:
                 restarts += 1
+                if TRACE:
+                    for k in self.memo - getattr(self, '_seen', set()):
+                        print(f'trace:   new key ({getattr(self, "why", "?")}) {k[0]} inp {k[2]} args {repr(k[1])}',
+                              file=sys.stderr, flush=True)
+                    self._seen = set(self.memo)
+                    print(f'trace: restart {restarts} pass {passes} memo {len(self.memo)} '
+                          f'defs {len(self.defs)} t {__import__("time").time()-T0:.0f}s',
+                          file=sys.stderr, flush=True)
                 continue
             passes += 1
+            if TRACE:
+                print(f'trace: pass {passes} memo {len(self.memo)} defs {len(self.defs)} '
+                      f'changed {self.changed} bottom {self.saw_bottom}', file=sys.stderr, flush=True)
             if not self.changed and not self.saw_bottom:
                 self.restarts = restarts
                 return root, passes - 1
@@ -834,6 +955,22 @@ def main():
     entry, ndyn = sys.argv[2], int(sys.argv[3])
     inp = open(sys.argv[4]).read() if len(sys.argv) > 4 else ''
     mix = Mix(parse(src), inp)
+    if TRACE:      # every 60 s: the unfolding stack, run-length compressed
+        import threading, time
+        def dump():
+            while True:
+                time.sleep(60)
+                st, rl = [(k[0], d) for k, d in list(mix.unfolding)], []
+                for w in st:
+                    if rl and rl[-1][0] == w:
+                        rl[-1][1] += 1
+                    else:
+                        rl.append([w, 1])
+                print(f'trace: t {time.time()-T0:.0f}s depth {len(st)} dyn {mix.dyn} '
+                      f'memo {len(mix.memo)} stack ' +
+                      ' '.join(f'{w}/{d}' + (f'*{n}' if n > 1 else '') for (w, d), n in rl),
+                      file=sys.stderr, flush=True)
+        threading.Thread(target=dump, daemon=True).start()
     root, iters = mix.run(entry, ndyn)
     # residual words may call each other in any order: declare them first
     for name in mix.defs:

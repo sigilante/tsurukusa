@@ -346,4 +346,106 @@ source: a simulated step costs about 5K interactions. Two changes made the route
 - **Copying.** Every memo lookup copies the whole memo table, and every residual word copies
   the static input once per pass.
 
-Not yet: self-application, which is step 3.
+## Step 3 (2026-12-05/06): first self-application, online outer on online inner
+
+The plan was `mix.py(mix.fs, I)`: the Python `mix` specializing the L0 `mix` to an
+interpreter `I`, with the program text dynamic. The result would be a compiler for `I`'s
+language, written in L0. It has not been produced. The outer `mix.py` runs out of time on
+the toy interpreter and out of memory on a smaller subject, `micro.fs`, for the reason
+"Why an online `mix` is not enough" gives, in a stronger form: with an online outer as
+well, the outer `mix` does not even finish. Along the way the attempt found two bugs in
+`mix.py`, one a miscompile, and made it about ten times faster.
+
+**Subjects.**
+
+- `toyr.fs`: the toy interpreter (`spike/rung2/toyi.fs`) with a reader, so that it takes
+  its program as text (`progtext.py` writes the text for a case). `mix.fs` specializes it
+  to the text of `fib` and returns FIB (187M interactions on the IVM).
+- `micro.fs`: about 15 lines. A program is a string of `i`, `d`, `s` and other letters
+  (add 1, double, square, subtract 1) ending in `;`. It runs on `n`, read afterwards.
+  `mix.fs` specializes it to `iids;` and returns `1 + 1 + 2 * DUP SWAP *` (2.16M
+  interactions). The program is kept as one number, five codes per digit, so at most 13
+  operations; the first version kept a list, and failed the same way after a slower start
+  (below).
+
+`run-step3.sh` is the check for when a compiler exists. On nine programs it compares the
+compiler's output, character for character, with what `mix.fs` prints for the program,
+and runs the compiled programs against `micro.fs`. It has not yet had a compiler to check.
+
+**Bugs found in `mix.py`** (both fixed; the rung-2 sweep, `spike/rung2/run.sh`, gives 176
+ok):
+
+- **A generalized memo key reused under static control.** `find_memo` matched any memo key
+  that generalizes the call, even a call made with every argument static. Here the
+  parser's `REV` of its last token matched the `REVONTO` key generalized for `READ-ALL`
+  (the program text, dynamic). The token became dynamic, and so did every dictionary
+  lookup after it. A call under static control now takes only an exact key. On the rung-2
+  sweep, 44 residuals are cheaper, none costlier, and the residual code is 4% larger.
+- **A miscompile in placement.** When one operand was already in place on top and the
+  other, still wanted afterwards, was at depth 2, the `ROT DUP` shortcut lifted the second
+  above the first, and the operation took it twice: `ROT DUP =` compared a value with
+  itself. The cost model crashed on the same pattern. `diag/check.py`, which checks after
+  every operation that each dynamic value has its slot, found it.
+  `spike/rung2/progs/place-fixed.fs` reproduces it. The bug is on master too (rung 2,
+  6106bfd); branch `fix-place` carries the fix.
+
+**Speed.** `leaves` no longer walks values that are wholly static. The unfolding stack is
+indexed by word and input position, and `find_memo` skips hashing when no key has the
+word's name. In 150 s of cProfile on the toy baseline, the new version completes 8.9 times
+as many calls and 11.5 times as many primitive steps as the old one (2026-12-06, load
+about 3; the memo fix changes the path slightly, so the work is not identical). Rung 2's
+residuals are unchanged.
+
+**Measurements.** With the program static as well (`MIX_STATIC_EOF=1`: the static input
+is the whole input), `mix.py` merely evaluates `mix.fs`:
+
+| Subject | `mix.fs` on the IVM | `mix.py` evaluating `mix.fs` |
+|---|---|---|
+| `toyr.fs` with `fib` | 187M interactions, seconds | about 18 minutes per fixpoint pass; the second pass had not finished at 30 minutes |
+| `micro.fs` with `iids;` | 2.16M interactions | 2 s, 2 passes |
+
+The second projection does at least this work, and more: it explores both arms of every
+test on the program text.
+
+**What stops it.** On `toyr.fs`, after the memo fix, the outer `mix` follows the inner
+`mix`'s `DRIVE` loop under static control, unfolding about one frame a second, and was
+still going at 30 minutes. On `micro.fs` it fails in under 5 minutes, at 4 GB:
+
+1. **The program as a list.** The inner `mix` holds micro's program as a static list
+   whose length the text decides. The outer `mix` cannot describe "a list of unknown
+   length whose cells are tagged static". Generalizing the list makes the tags of its
+   values unknown.
+2. **The program as a number** removes that list, and the failure moves. The inner `KEY`
+   returns a static character while the program text lasts and a dynamic one after.
+   The outer `mix` cannot know which, and where it joins the two cases (at the end of a
+   residual word) the inner value's tag is lost. The inner `mix`'s own operations on such
+   a value (`PLACE`'s `PL-ONE`, which tells a number from a pair by its tag) then recurse
+   over structure the outer `mix` cannot bound, forking at every level.
+3. **Generalizing structure** (`MIX_GEN_STRUCT=n`: after `n` nested unfoldings of one
+   word under dynamic control, generalize against an ancestor) did not stop it. Against
+   the outermost ancestor it generalized `SEQ`'s `items`, the inner `mix`'s place in the
+   subject's code, and with it everything the inner `mix` knows. Against the nearest
+   ancestor, against an embedded one (a homeomorphic-embedding whistle), and against one
+   whose program numbers agree, the same field went, or `READ-ALL`'s list never did:
+   in L0 data a list that grew differs from its ancestor in a tag number, just as a
+   different program does. Each variant moved the failure; none removed it.
+
+Joining at `THEN` (`MIX_JOIN_THEN=1`, when both arms agree on everything static) avoids
+duplicating the rest of a body after every dynamic `IF`. On the rung-2 sweep it changes
+nothing (176 ok, a log identical to the default's, 2026-12-06). In step 3 it is needed, and not enough.
+
+**What this says.** The online inner `mix` decides by looking at tags, and the tags of
+values derived from the program text are unknown to the outer `mix`. An online outer
+cannot recover them, since it too decides by looking. Glück's quasi self-application
+(eq. 27) pairs an online inner with an outer that need not look: offline. The plan's other
+branch removes the looking from the inner instead: an inner `mix` that follows annotations
+(step 1 recorded them; 755 of 765 points of `tsk.fs` were decided one way on every run)
+makes its decisions from the subject's text alone, which the outer `mix` knows. That is
+the next step.
+
+**Opt-in modes added to `mix.py`** (all off by default; the defaults are unchanged apart
+from the two fixes): `MIX_GEN_STRUCT=n`, `MIX_JOIN_THEN=1`, `MIX_STATIC_EOF=1`, and
+`MIX_TRACE=1`, which prints progress, every new memo key with what added it, and the
+unfolding stack each minute. `diag/` holds the tools used: `check.py` (the slot
+invariant), `keys.py` (decodes the trace's keys, field by field of `mix.fs`'s state
+record), `why.py` (the stack at each restart) and `prof.py`.

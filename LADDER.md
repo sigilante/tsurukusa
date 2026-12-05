@@ -278,3 +278,14 @@ open (aliased word ids past 1024, misspelled points, undefined words, limits tha
 partial residual, hangs on a missing point). Each is now refused with a `// error: mix:`
 line. All 15 checks (7 toy, 8 through `tsk.fs`) pass in 11.6 minutes
 (`spike/rung3/results-step2.log`). Next: step 3, self-application on the toy.
+
+Status, 2026-12-06 (rung 3, step 3, first attempt): `mix.py(mix.fs, I)`, the online Python
+`mix` specializing the online L0 one, did not produce a compiler: on the toy interpreter it
+ran past an hour, and on `micro.fs`, a 15-line subject, it ran out of 4 GB. The inner `mix`
+decides by tags, and the tags of values derived from the program text are lost at the outer
+`mix`'s joins; four generalization heuristics each moved the failure without removing it.
+The attempt found two `mix.py` bugs, a generalized memo key reused under static control
+(fixing it makes 44 rung-2 residuals cheaper, none costlier) and a placement miscompile
+(`ROT DUP =`, on master too; branch `fix-place`), and made `mix.py` several times faster.
+Next: an inner `mix` that follows annotations, so that its decisions come from the
+subject's text, which the outer `mix` knows (`spike/rung3/README.md`, step 3).
