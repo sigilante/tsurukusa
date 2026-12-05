@@ -217,3 +217,70 @@ at most 21%. It stays at or below the direct compile almost everywhere, because 
 lost only where control is dynamic. Whether a call is under dynamic control depends on the
 binding times of the `IF` flags, which are among the value points of step 1 (`IF-N`). An
 analysis must compute them per variant.
+
+## Step 2 (2026-12-05): `mix` in L0
+
+`mix.fs` is a specializer for L0, written in L0, about 470 lines. `build.sh` puts `tsk.fs`'s
+front end in front of it (the lexer, the parser into bodies, the dictionary, the checker: the
+part before "Compiling everything"), so `mix.fs` reads and checks its subject as `tsk` does,
+and compiles it with `boot/tsk.iv` to `out/mix.iv`.
+
+```
+(echo 'CALL EVAL READ READ ;'; cat subject.fs; echo RUN; cat static-input) | ivm run out/mix.iv
+```
+
+The first line lists the specialization points, as caller-callee pairs. `mix.fs` writes the
+residual program as L0 source, which `tsk` then compiles.
+
+It follows step 1b's algorithm, not `mix.py`'s, because that removes the hardest part to
+write in L0: the restarts.
+
+- **Calls.** Every call is unfolded, except a call at a listed point made under dynamic
+  control, which becomes a residual word. Its key is the callee, the static input position,
+  and the static parts of its arguments; numbers computed under dynamic control become
+  dynamic in the key.
+- **Output shapes** of residual words are iterated to a fixpoint. A call whose callee's shape
+  is not known yet kills the rest of its path (Bottom, a flag, since L0 has no exceptions),
+  and that pass is redone.
+- **A dynamic IF** forks the state. Each arm runs with the rest of the word's body, and the
+  arms are joined at the word's end.
+- **The residual stack** is tracked slot by slot, as in `mix.py`, without its cheaper operand
+  ordering.
+- **One record** `S` is threaded through every word, the globals (memo table, definitions,
+  flags) included. Each arm of a fork hands the globals on to the next.
+- **Values are tagged** (static number, number computed under dynamic control, pair,
+  dynamic slot), static ones included. L0 cannot tell a number from a pair at run time, and
+  memo keys are compared structurally.
+
+`tsk`'s checker caught the stack-effect errors as the file was written. It cannot catch an
+argument order mistake that keeps the depth right, and one of those cost a debugging session:
+`SET-SHAPE` was handed the shape list as if it were the state.
+
+**Results** (`run-l0.sh`). These are spike/rung2's toy cases: the toy interpreter running
+each program, with `MAIN` reading n from the input, specialized by `mix.fs` with the points
+`CALL EVAL READ READ`. The residual is compiled by `tsk` and run on n, against the case
+compiled directly.
+
+| Case | Compiled directly | `mix.fs` residual | `mix.fs` run (interactions) |
+|---|---|---|---|
+| fib | 350,385 | **350,369** | 133.2M |
+| evenodd | 698 | **682** | 175.1M |
+| sumsq | 605 | **589** | 205.7M |
+| rotover | 139 | **112** | 144.3M |
+| counter | 194 | **183** | 66.1M |
+| counters | 425 | **407** | 284.2M |
+| twins | 155 | **143** | 73.7M |
+
+Every residual prints what the direct compile prints and costs less. For fib, the residual
+is the source program: `X2` is FIB token for token apart from a `SWAP SWAP`, `X3` is `.`, `X1`
+is `READ`, and `READ`'s first step is unrolled into `MAIN`. This is the first Futamura
+projection performed by a specializer written in L0, running on the IVM. All seven runs
+together take 20 s.
+
+Not yet in `mix.fs`:
+
+- **`tsk.fs` as the subject.** This is the next test, and much larger.
+- **`mix.py`'s cheaper placement of operands.**
+- **Refusals.** Growing structure and unequal reads of static input are not refused with a
+  message. Non-termination shows only as "no fixpoint" after 30 passes.
+- **Self-application,** which is step 3 onward.

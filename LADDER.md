@@ -263,3 +263,8 @@ Status, 2026-12-05 (rung 3, step 1b): with the interpreter's callee entry fixed 
 specialization point and memoizing only under dynamic control (`spike/rung3/offline.py`),
 171 of 172 checks pass. Residuals cost 1.06× the online `mix`'s on average (worst 1.21×),
 and at most one interaction more than the direct compile.
+Status, 2026-12-05 (rung 3, step 2): `mix` written in L0 (`spike/rung3/mix.fs`, run on the
+IVM) specializes the toy interpreter to each of spike/rung2's seven toy programs, with
+residuals correct and cheaper than the direct compile. For fib the residual is FIB (350,369
+interactions against 350,385). This is the first projection in L0. Next: `tsk.fs` as its
+subject.
