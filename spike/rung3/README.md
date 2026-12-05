@@ -579,6 +579,22 @@ made every inner `KEY` static or dynamic by its position. Both point to binding 
 fixed by the subject's text, which step 4 (`OFFLINE.md`) takes up: the inner follows
 annotations, and the outer is given a division of the inner.
 
+## Step 4 (2026-12-06): a first offline pass
+
+Plan, log and evaluation: `OFFLINE.md`. Neal: "Let's do a first pass as offline then
+evaluate the standing." The inner, `omix.fs`, is generated from `mix.fs` by `mkomix.py` (30
+checked edits): static input by annotation (a subject word `SKEY`), no depth counters, an
+opaque tag for static structure (5), frame-local unfolding, and separate copies of list
+words by binding time. The outer is `mix.py` with a division (`MIX_DIV`, new, off by
+default): named arguments or state fields made dynamic at calls under dynamic control.
+
+`run-step4.sh first`: `omix.fs` on `micro2a.fs` gives `mix.fs`'s residual on `micro2.fs` for
+all 340 programs (684.8M interactions summed, against 604.3M). `run-step4.sh second`: with
+no length mode and an eight-entry division, the outer folds micro2's loops and stops in
+pass 18 (93 s): the residual stack's slots, a list of unknown length of tagged values, are
+beyond `mix.py`'s first-order shapes. No compiler yet. `OFFLINE.md` lists the three kinds of
+stop met and fixed, and three ways past this one.
+
 ## Net reduction with an open port (2026-12-06)
 
 The Poet's idea 8 (no `mix` at all): reduce the interpreter's net with the program fixed

@@ -302,3 +302,14 @@ length and letter range: `MIX_DYN_LEN`, `MIX_DYN_CHARS`, `MIX_DYN_TAIL`; sharing
 this; it remains the plan for programs of unknown length. Open: unknown length; `toyr.fs`;
 whether the length mode can be replaced by what an offline outer would know
 (`spike/rung3/README.md`, step 3b).
+
+Status 2026-12-06 (rung 3, steps 3c and 4, branch rung3c): net reduction with an open port
+(inets) compiles micro with n free, 245 interactions, and does nothing with the program free
+(spike/rung3/netpe). With the length unknown, the online pair fails twice over: the outer
+cannot fold mix.fs's READ-ALL, and the inner cannot specialize PROG (step 3c). A first
+offline pass (Neal: offline outer allowed for a first pass): omix.fs, generated from mix.fs,
+follows an SKEY annotation, has frame-local unfolding and an opaque static tag, and matches
+mix.fs on all 340 first projections; mix.py gains a division (MIX_DIV). Self-applied with no
+length mode, the outer folds micro2's PROG and RUNP and stops in pass 18 on lists of unknown
+length of tagged values, which its first-order shapes cannot express. No compiler yet;
+three ways past it in spike/rung3/OFFLINE.md.

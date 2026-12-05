@@ -96,6 +96,15 @@ DYN_TAIL = __import__('os').environ.get('MIX_DYN_TAIL', '')
 # in one arm, that in the other) become one value, as in anti-unification: an inner mix's
 # slot number, kept both on its stack and in its list of slots, stays one number.
 JOIN_SHARE = bool(__import__('os').environ.get('MIX_JOIN_SHARE'))
+# MIX_DIV (rung 3, step 4): a division of the subject, as an offline outer mix would have it.
+# "WORD:i" names argument i of WORD (0 = the deepest), "WORD:i.f" field f of that argument
+# (a record ( f0 . ( f1 . ... ) )). At a call of WORD under dynamic control those parts are
+# dynamic in the key, and the call becomes a residual word, as offline.py forces its points.
+DIV = {}
+for _d in filter(None, __import__('os').environ.get('MIX_DIV', '').split(',')):
+    _w, _, _p = _d.partition(':')
+    _i, _, _f = _p.partition('.')
+    DIV.setdefault(_w, []).append((int(_i), int(_f) if _f else None))
 TRACE = bool(__import__('os').environ.get('MIX_TRACE'))   # progress lines on stderr
 T0 = __import__('time').time()
 
@@ -207,6 +216,15 @@ def skel(v):
 
 
 VSK = ('V',)
+
+
+def gen_field(sk, f):
+    """sk with field f of the record it describes made dynamic (MIX_DIV)."""
+    if sk[0] != 'P':
+        return VSK if f == 0 else sk
+    if f == 0:
+        return ('P', VSK, sk[2])
+    return ('P', sk[1], gen_field(sk[2], f - 1))
 
 
 def leaves(v, out):
@@ -853,6 +871,15 @@ class Mix:
         w = self.words[name]
         args = st.ast[len(st.ast) - w.ins:]
         key = (name, tuple(skel(x) for x in args), st.inp)
+        if name in DIV and self.dyn:
+            sk = list(key[1])
+            for i, f in DIV[name]:
+                sk[i] = VSK if f is None else gen_field(sk[i], f)
+            gk = norm_key((name, tuple(sk), key[2]))
+            if gk not in self.memo:
+                self.memo.add(gk)
+                self.why = 'div'
+                raise Restart()
         g = self.find_memo(key)
         if g is not None:
             self.wanted.add(g)
