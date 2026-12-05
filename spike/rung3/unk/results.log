@@ -1,0 +1,12 @@
+== a (): exit 124,        0 bytes out
+trace: t 1141s depth 1705 dyn 878 memo 1 stack MAIN/0 MIX-GO/0 READ-ALL/0 READ-ALL/1 READ-ALL/2 READ-ALL/3 READ-ALL/4 READ-ALL/5 READ-ALL/6 READ-ALL/7 READ-ALL/8 READ-ALL/9 READ-ALL/10 READ-ALL/11 REA
+== b (MIX_GEN_STRUCT=1): exit 124,        0 bytes out
+trace: t 540s depth 591 dyn 589 memo 1 stack MAIN/0 MIX-GO/0 READ-ALL/0 READ-ALL/1 READ-ALL/2 READ-ALL/3 READ-ALL/4 READ-ALL/5 READ-ALL/6 READ-ALL/7 READ-ALL/8 READ-ALL/9 READ-ALL/10 READ-ALL/11 READ-
+== c (MIX_GEN_STRUCT=20): exit 124,        0 bytes out
+trace:   new key (gen_struct) MAIN inp 0 args ()
+trace:   new key (gen_struct) READ-ALL inp 1292 args (('P', ('V',), ('P', ('V',), ('V',))),)
+trace:   new key (gen_struct) REVONTO inp 1292 args (('P', ('S', 1), ('P', ('V',), ('P', ('V',), ('P', ('V',), ('V',))))), ('V',))
+trace: t 840s depth 2922 dyn 0 memo 3 stack MAIN/0 MIX-GO/0 DRIVE/0 PASS-LOOP/0 SEQ/0*2 STEP/0 M-CALL/0 UNFOLD/0 SEQ/0*5 STEP/0 M-IF/0 DYN-IF/0 ARM2/0 SEQ/0*2 STEP/0 M-CALL/0 UNFOLD/0 SEQ/0*5 STEP/0 M
+== mix.fs on micro2.fs, no program:
+// error: mix: more than 200 nested unfoldings under dynamic control (a recursive word missing from the specialization points?)
+interactions 215_842_517

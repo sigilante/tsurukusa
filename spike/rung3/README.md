@@ -546,6 +546,39 @@ length, the letters' range); 4 is general, 1 is a stand-in for what an offline o
 know from a binding-time analysis of `mix.fs`. `toyr.fs` (the toy interpreter) is untried
 with these changes.
 
+## Step 3c (2026-12-06): the second projection with the length unknown
+
+`unk/run.sh` (log: `unk/results.log`) runs `mix.py` on `mix.fs` and `micro2.fs` as step 3b
+does, but with no `MIX_DYN_LEN`: every character after the subject is dynamic, so the
+program's length is unknown. All three runs reach their time caps with no output.
+
+| Run | Cap | Where it was |
+|---|---|---|
+| a: `MIX_JOIN_SHARE` | 20 min | `READ-ALL` unfolded 878 levels deep under dynamic control, one memo key |
+| b: and `MIX_GEN_STRUCT=1` | 10 min | the same, 589 levels; no generalization |
+| c: and `MIX_GEN_STRUCT=20` | 15 min | `READ-ALL` and `REVONTO` generalized; then 2,900 levels deep in the inner `mix`'s own unfolding of micro2's `PROG`, under static control |
+
+- **a.** `READ-ALL` (`mix.fs`) reads all of `mix.fs`'s input into a list before it
+  specializes anything. With the length unknown, each step's end-of-input test is
+  dynamic, and the outer `mix` unfolds the next step without folding.
+- **b.** Generalization needs an ancestor whose program numbers agree (`strict`), and a
+  grown L0 list differs from its ancestor in a cell's tag (`CONS` 1, `NIL` 0). The
+  fallback, any ancestor, starts only past 4 × 200 levels, which the outer reaches at
+  about one level a second.
+- **c.** With the threshold at 20, `READ-ALL`'s list is generalized and the outer `mix` gets
+  past it. It then follows the inner `mix` under static control, through a repeating
+  frame (`M-CALL UNFOLD … M-IF DYN-IF ARM2`), the inner unfolding micro2's `PROG` under a
+  test that is dynamic to it.
+- **The inner alone.** `mix.fs` on `micro2.fs` with no program at all refuses after 216M
+  interactions: "more than 200 nested unfoldings under dynamic control". `PROG` builds a
+  list of unknown length under a dynamic test, and the online inner `mix` does not
+  generalize.
+
+So the length mode was doing two jobs: it bounded the outer's loop over the input, and it
+made every inner `KEY` static or dynamic by its position. Both point to binding times
+fixed by the subject's text, which step 4 (`OFFLINE.md`) takes up: the inner follows
+annotations, and the outer is given a division of the inner.
+
 ## Net reduction with an open port (2026-12-06)
 
 The Poet's idea 8 (no `mix` at all): reduce the interpreter's net with the program fixed
