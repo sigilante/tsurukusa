@@ -12,7 +12,7 @@ set -u
 cd "$(dirname "$0")"
 IVM=${IVM:-ivm}
 T=../../boot/tsk.iv
-./build.sh >/dev/null || { echo "mix.fs does not build"; exit 2; }
+[ -n "${NOBUILD:-}" ] || ./build.sh >/dev/null || { echo "mix.fs does not build"; exit 2; }
 fail=0
 R=': READ ( n -- n ) KEY DUP 48 < IF DROP ELSE 48 - SWAP 10 * + READ THEN ;'
 nval() { case $1 in counter|counters|twins) echo 7;; *) echo 20;; esac; }

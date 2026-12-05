@@ -277,9 +277,29 @@ is `READ`, and `READ`'s first step is unrolled into `MAIN`. This is the first Fu
 projection performed by a specializer written in L0, running on the IVM. All seven runs
 together take 20 s.
 
+**`tsk.fs` as the subject.** `mix.fs` applied to the rung-1 interpreter, `tsk.fs`, and the
+FIB source as static input (`N-RUN EVAL ;` as the one point) returns FIB. The residual is
+token for token the toy route's, 350,369 interactions against 350,385 compiled directly. The
+run cost 6.6 billion interactions (9 minutes, single core, on a loaded machine; heap 2.1
+MB). Almost all of that is `mix.fs` simulating `tsk`'s parser and checker on the source:
+`tsk` itself spends 30,817 interactions running `: MAIN ( -- ) 65 EMIT 10 EMIT ;`, which
+`mix.fs` specializes in 451M, about 15,000 times as much.
+
+Two changes made that affordable, and the toy cases still pass after both:
+
+- **The subject's words are indexed.** They used to be a list walked twice per call, which
+  cost hundreds of interactions per word defined: about 250K per simulated call in `tsk.fs`.
+  They are now a binary trie on the word id. That halved the tiny run (878M to 451M).
+- **A fully static pair gets its own tag** (4), so walks for slots, skeletons and keys skip
+  it whole, and the globals are no longer copied when a dynamic IF forks the state.
+
+A simulated step of a static loop still costs about 5K interactions. The deep record fields
+read on every step are the likely next cost to cut; this has not been profiled.
+
 Not yet in `mix.fs`:
 
-- **`tsk.fs` as the subject.** This is the next test, and much larger.
+- **More `tsk.fs` cases.** Only FIB and the tiny program have been run; the rest take
+  minutes each.
 - **`mix.py`'s cheaper placement of operands.**
 - **Refusals.** Growing structure and unequal reads of static input are not refused with a
   message. Non-termination shows only as "no fixpoint" after 30 passes.

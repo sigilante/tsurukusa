@@ -268,3 +268,7 @@ IVM) specializes the toy interpreter to each of spike/rung2's seven toy programs
 residuals correct and cheaper than the direct compile. For fib the residual is FIB (350,369
 interactions against 350,385). This is the first projection in L0. Next: `tsk.fs` as its
 subject.
+Status, 2026-12-05 (rung 3, step 2, continued): `mix.fs` applied to `tsk.fs` and the FIB
+source returns FIB (350,369 interactions against 350,385 compiled directly). This is the
+first projection on the rung-1 interpreter, by a specializer written in L0. The run cost 6.6
+billion interactions, mostly in simulating `tsk`'s parser.

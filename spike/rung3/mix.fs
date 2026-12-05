@@ -28,7 +28,9 @@
 \ Values are tagged pairs, static ones too (L0 cannot tell a number from a pair at run time,
 \ and memo keys are compared structurally):
 \   ( 0 . n ) static   ( 1 . n ) static, computed under dynamic control
-\   ( 2 . ( a . b ) ) a pair of values   ( 3 . s ) dynamic: residual stack slot s
+\   ( 2 . ( a . b ) ) a pair with dynamic parts   ( 3 . s ) dynamic: residual stack slot s
+\   ( 4 . ( a . b ) ) a pair whose parts are all static (tags 0 and 4), so that walks for
+\   slots, skeletons and keys can skip it whole. MK-P chooses between 2 and 4.
 \ A skeleton is a value with slots forgotten: ( 3 . 0 ).
 \ Residual code is a list of tokens, newest first: ( 0 . n ) literal, ( 1 . k ) primitive (tsk's
 \ codes 6-20), ( 2 . id ) call, ( 3 . 0 ) IF, ( 4 . 0 ) ELSE, ( 5 . 0 ) THEN, ( 6 . chars ) .".
@@ -82,7 +84,7 @@
 \   11 wid (word whose body is being walked)  12 base (ast depth below that word's inputs)
 \   13 items (the rest of that body)  14 points  15 G  16 self (residual word being made)
 \   17 np (its parameter count)  18 scratch
-\ The globals G: 0 memo  1 defs  2 changed  3 bottom  4 words (tsk's defs, with bodies)
+\ The globals G: 0 memo  1 defs  2 changed  3 bottom  4 words (the subject's, a trie: TLOOK)
 \   5 nextid  6 points  7 input (all static input)
 \ A memo entry is ( id . ( key . ( has-shape . shapes ) ) ); key = ( callee . ( pos . args ) )
 \ as a value; shapes, one skeleton per output, top first. A def is
@@ -100,22 +102,24 @@
 
 : MK-S ( n -- v ) 0 SWAP PAIR ;
 : MK-C ( n -- v ) 1 SWAP PAIR ;
-: MK-P ( a b -- v ) PAIR 2 SWAP PAIR ;
+: STATIC-T? ( v -- v f ) G0 DUP 0= SWAP 4 = OR ;
+: MK-P ( a b -- v ) STATIC-T? ROT STATIC-T? ROT * -ROT SWAP PAIR SWAP IF 4 ELSE 2 THEN SWAP PAIR ;
 : MK-D ( s -- v ) 3 SWAP PAIR ;
 : TAG ( v -- v t ) G0 ;
+: PTAG? ( t -- f ) DUP 2 = SWAP 4 = OR ;
 : VAL ( v -- x ) UNPAIR NIP ;
 : SKEL ( v -- sk )
-  UNPAIR OVER 2 = IF NIP UNPAIR SKEL SWAP SKEL SWAP MK-P
-  ELSE SWAP 3 = IF DROP 0 MK-D ELSE MK-S THEN THEN ;
+  TAG DUP 4 = IF DROP ELSE DUP 2 = IF DROP VAL UNPAIR SKEL SWAP SKEL SWAP MK-P
+  ELSE 3 = IF DROP 0 MK-D ELSE VAL MK-S THEN THEN THEN ;
 \ As SKEL, but a number computed under dynamic control becomes dynamic.
 : GSKEL ( v -- sk )
-  UNPAIR OVER 2 = IF NIP UNPAIR GSKEL SWAP GSKEL SWAP MK-P
-  ELSE SWAP 1 < IF MK-S ELSE DROP 0 MK-D THEN THEN ;
+  TAG DUP 4 = IF DROP ELSE DUP 2 = IF DROP VAL UNPAIR GSKEL SWAP GSKEL SWAP MK-P
+  ELSE 0 = IF ELSE DROP 0 MK-D THEN THEN THEN ;
 : SK= ( a b -- f )
   UNPAIR ROT UNPAIR ROT PAIR -ROT OVER =
-  IF 2 = IF UNPAIR UNPAIR ROT UNPAIR ROT SK= -ROT SK= * ELSE UNPAIR = THEN
+  IF PTAG? IF UNPAIR UNPAIR ROT UNPAIR ROT SK= -ROT SK= * ELSE UNPAIR = THEN
   ELSE DROP DROP 0 THEN ;
-: BOTHP? ( a b -- a b f ) TAG 2 = ROT TAG 2 = ROT * -ROT SWAP ROT ;
+: BOTHP? ( a b -- a b f ) TAG PTAG? ROT TAG PTAG? ROT * -ROT SWAP ROT ;
 : JOIN-SK ( a b -- sk )
   OVER OVER SK= IF DROP
   ELSE BOTHP? IF VAL SWAP VAL UNPAIR ROT UNPAIR ROT SWAP JOIN-SK -ROT JOIN-SK SWAP MK-P
@@ -218,7 +222,7 @@ DEFER PL-ONE ( S v -- S )
 : PL-PAIR ( S v -- S )
   VAL UNPAIR ROT SWAP PEND-PUSH SWAP PL-ONE PEND-POP PL-ONE
   17 PRIM+ RES-DROP RES-DROP FRESH PUSHRES K- ;
-: PL-ONE ( S v -- S ) TAG DUP 2 < IF DROP PL-NUM ELSE 2 = IF PL-PAIR ELSE PL-DYN THEN THEN ;
+: PL-ONE ( S v -- S ) TAG DUP 2 < IF DROP PL-NUM ELSE 3 = IF PL-DYN ELSE PL-PAIR THEN THEN ;
 : PL-LOOP ( S -- S ) G9 NIL? IF DROP ELSE DROP PEND-POP PL-ONE PL-LOOP THEN ;
 : PLACE ( S vals -- S n ) X9 DROP 0 X8 DROP PL-LOOP 0 X8 ;
 
@@ -248,7 +252,7 @@ DEFER PL-ONE ( S v -- S )
   DUP 16 = IF OVER UNPAIR NIP VAL 0= ELSE 0 THEN IF RESID-BIN ELSE COMPUTE THEN ;
 : M-BIN ( S k -- S ) SWAP POP2 ROT OVER NUMS? NIP IF STATIC-BIN ELSE RESID-BIN THEN ;
 : M-UNPAIR ( S -- S )
-  APOP TAG 2 = IF VAL UNPAIR ROT ROT APUSH SWAP APUSH ELSE S1 1 18 PAIR 2 PAIR RESID THEN ;
+  APOP TAG PTAG? IF VAL UNPAIR ROT ROT APUSH SWAP APUSH ELSE S1 1 18 PAIR 2 PAIR RESID THEN ;
 : M-EMIT ( S -- S ) APOP S1 1 20 PAIR 0 PAIR RESID ;
 : M-KEY ( S -- S )
   0 X3 NIL? IF X3 DROP NIL 1 19 PAIR 1 PAIR RESID
@@ -271,8 +275,8 @@ DEFER LIFT1 ( acc v sk -- acc )
 : LIFT-P ( acc v sk -- acc )
   VAL SWAP VAL UNPAIR ROT UNPAIR ROT SWAP PAIR -ROT PAIR ROT ROT UNPAIR LIFT1 SWAP UNPAIR LIFT1 ;
 : LIFT1 ( acc v sk -- acc )
-  TAG DUP 0 = IF DROP DROP DROP
-  ELSE 2 = IF OVER TAG NIP 2 = IF LIFT-P ELSE DROP SWAP CONS THEN ELSE DROP SWAP CONS THEN
+  STATIC-T? IF DROP DROP
+  ELSE TAG 2 = IF OVER TAG NIP PTAG? IF LIFT-P ELSE DROP SWAP CONS THEN ELSE DROP SWAP CONS THEN
   THEN ;
 : LIFT-ALL ( acc l -- acc ) NIL? IF DROP ELSE UNCONS -ROT UNPAIR LIFT1 SWAP LIFT-ALL THEN ;
 \ outs and shapes are top first; the values come out in placing order, the deepest first.
@@ -300,10 +304,12 @@ DEFER LIFT1 ( acc v sk -- acc )
 \ ---- Dynamic IF: fork, specialize each arm with the rest of the body, join ----
 
 \ Sa and Sb start with no code, the rest of the body after their arm, and dyn one higher;
-\ fk = ( keep . prefix ), prefix being the code before the IF.
+\ fk = ( keep . prefix ), prefix being the code before the IF. Only Sa gets the globals
+\ (they are handed to Sb after Sa has run), so the fork does not copy them.
 : FORK ( S v te -- Sa X )
   -ROT S1 PLACE CONSUME GC NIL X2 SWAP KEEP ROT PAIR ROT ROT NIL X13
-  ROT UNPAIR ROT SWAP OVER APPEND -ROT APPEND ROT DYN+ DUP ROT X13 DROP -ROT SWAP X13 DROP
+  ROT UNPAIR ROT SWAP OVER APPEND -ROT APPEND ROT DYN+ 0 X15 SWAP DUP ROT X15 DROP
+  ROT X13 DROP -ROT SWAP X13 DROP
   ROT PAIR ;
 \ A dead arm means this pass is redone.
 : BOTTOM! ( S -- S ) 0 X15 1 X3 DROP X15 DROP ;
@@ -339,9 +345,24 @@ DEFER SEQ ( S -- S )
 
 \ ---- Calls ----
 
-: GET-BODY ( G id -- G body ) SWAP 0 X4 ROT SWAP LOOK -ROT X4 DROP SWAP ;
-: GET-INS ( G id -- G ins ) SWAP 0 X4 ROT SWAP LOOK-INS -ROT X4 DROP SWAP ;
-: GET-BI ( G id -- G body ins ) DUP ROT SWAP GET-BODY ROT ROT SWAP GET-INS ROT SWAP ;
+\ The subject's words, indexed: a binary trie on the word id, 10 levels (ids below 1024),
+\ bit 0 first, whose leaves are ( body . ins ). A lookup copies one leaf and rebuilds one path,
+\ where a walk of tsk's definitions list cost hundreds of interactions per word defined.
+: TLOOK ( t id d -- t x )
+  DUP 0= IF DROP DROP DUP
+  ELSE 1 - SWAP 2 /MOD ROT PAIR ROT UNPAIR PAIR ROT
+    IF UNPAIR ROT UNPAIR TLOOK -ROT PAIR SWAP ELSE UNPAIR SWAP ROT UNPAIR TLOOK -ROT SWAP PAIR SWAP THEN
+  THEN ;
+: SPLIT2 ( l -- evens odds )
+  NIL? IF DROP NIL NIL
+  ELSE UNCONS SPLIT2 ROT UNPAIR SWAP 2 /MOD ROT PAIR SWAP IF SWAP CONS ELSE ROT CONS SWAP THEN THEN ;
+: BUILD ( l d -- t )
+  DUP 0= IF DROP NIL? IF DROP 0 ELSE UNCONS DROP UNPAIR NIP THEN
+  ELSE 1 - SWAP SPLIT2 ROT DUP ROT SWAP BUILD -ROT BUILD SWAP PAIR THEN ;
+: ENT>X ( e -- p ) DUP ID-OF SWAP DUP BODY-OF SWAP INS-OF PAIR PAIR ;
+: ENTS>X ( l -- l ) NIL? IF ELSE UNCONS SWAP ENT>X SWAP ENTS>X CONS THEN ;
+: DEFS>TRIE ( defs -- t ) ENTS>X 10 BUILD ;
+: GET-BI ( G id -- G body ins ) SWAP 0 X4 ROT 10 TLOOK ROT ROT X4 DROP SWAP UNPAIR ;
 : SGET-BI ( S id -- S body ins ) SWAP 0 X15 ROT GET-BI PAIR SWAP ROT SWAP X15 DROP SWAP UNPAIR ;
 \ Enter a callee's body (X = ( ( body . ins ) . id )); the frame saved is ( wid . ( base . items ) ).
 : ENTER ( S X -- S FR )
@@ -473,7 +494,7 @@ DEFER SEQ ( S -- S )
   0 PAIR ROT SWAP PAIR 1 SWAP PAIR ROT SWAP PAIR 0 SWAP PAIR 0 SWAP PAIR NIL SWAP PAIR
   SWAP ROOTMEMO SWAP PAIR ;
 : MIX-GO ( pts defs A -- )
-  UNPAIR NIP ROT RESOLVE SWAP S-MAIN ID-BY-NAME NIP NIL READ-ALL MK-G 30 DRIVE PRINT ;
+  SWAP DEFS>TRIE SWAP UNPAIR NIP ROT RESOLVE SWAP S-MAIN ID-BY-NAME NIP NIL READ-ALL MK-G 30 DRIVE PRINT ;
 : MAIN ( -- )
   NIL RD-POINTS 0 NIL 0 0 NIL PAIR PTOP NIP NOMAIN
   ROT 2 /MOD IF DROP DROP DROP DROP ELSE DROP MIX-GO THEN ;
