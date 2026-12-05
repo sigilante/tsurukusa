@@ -1,0 +1,1 @@
+: MAIN ( -- ) KEY 53 < IF KEY DROP ELSE THEN 66 EMIT ;

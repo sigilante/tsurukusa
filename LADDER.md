@@ -118,15 +118,15 @@ What `tests/boot.sh` checks, and all of it holds:
 Two further checks, run by hand rather than in CI:
 
 - The interpreter, running the compiler on the compiler's own source, writes `boot/tsk.iv`
-  byte for byte (commit 032935e, which has the checking pass; `tsk.fs` and `boot/tsk.iv` are
-  unchanged since). That took 206.5 billion interactions in 81.7 minutes at 42M a second,
+  byte for byte (commit 032935e, which has the checking pass; its `tsk.fs` and `boot/tsk.iv`
+  are stage 1's, `stages/1`). That took 206.5 billion interactions in 81.7 minutes at 42M a second,
   with a 2.3 MB heap. So the interpreted compiler, too, sits at the fixpoint. Before the
   checking pass (commit e99189d) the same run took about 126 billion interactions.
 - The interpreter, running the compiler (`tsk.fs`) on `fib.fs`, writes the seed's output
   (740M interactions, 10.8 s). This was run at e99189d, before the checking pass, and not
   rerun since.
 
-Self-compilation by `boot/tsk.iv` costs 114.2M interactions and 1.7 s (`ivm run -d`), with
+Self-compilation by stage 1's `boot/tsk.iv` costs 114.2M interactions and 1.7 s (`ivm run -d`), with
 depth 19.0M and breadth 6. That is 1.7× less than rung 0's 196M. Without the checking pass it
 was 79.8M (2.5× less); checking costs about 40%.
 
@@ -202,3 +202,24 @@ the main line.
 ## Order
 
 Rung 1 is done (stage 1). Next: the rung-2 spike, then a decision on climbing further.
+
+Status, 2026-12-04: rung-2 steps 1 and 2 done on branch `rung2` (spike/rung2/README.md). A
+prototype `mix`, in Python, specializes a toy interpreter to FIB with a residual equal to FIB
+(350,330 interactions, as compiled directly). Open: generalization, `mix` in L0, and the
+rung-1 interpreter as the subject.
+Status, 2026-12-05: generalization added to the prototype; the rung-1 interpreter (`tsk.fs`,
+its number domain now passing a callee only its declared inputs) specializes to its source:
+`mix(tsk.fs, fib source)` is FIB, 350,378 interactions against 350,385 compiled directly.
+Next: `mix` in L0.
+Status, 2026-12-05 (after review by the Angel and the Gnome): branch `rung2` changes `tsk.fs`
+(stage 2 in progress): the interpreter's `N-CALL` passes a callee only its declared inputs.
+Self-compilation now costs 120.9M interactions; the interpreted self-compilation is being
+rerun on it. The rung-1 figures above are stage 1's. `spike/rung2/run.sh` now checks outputs
+and fails on a mismatch; the fib residual is 350,376 interactions (the 350,378 above included
+a wrapper call in the harness). `mix` refuses static data that grows in structure.
+Status, 2026-12-05 (self-interpretation rerun): on branch `rung2`'s `tsk.fs` (the slicing
+`N-CALL`), the interpreter running the compiler on the compiler's own source writes
+`boot/tsk.iv` byte for byte: the fixpoint holds through the interpreter. 435.9 billion
+interactions in 124 minutes (`ivm run -d`), heap 2.8 MB; stage 1's same run took 206.5
+billion. The slicing costs the interpreter about 2.1× here, against 1.19× on `fib.fs`
+(83.0M against 69.8M interactions). Where the extra cost goes has not yet been measured.

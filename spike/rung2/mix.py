@@ -1,0 +1,861 @@
+#!/usr/bin/env python3
+"""Rung 2 spike, prototype: an online specializer (mix) for L0, written in Python.
+
+Scaffolding, like the Vine seed: it settles the algorithm before mix is written in L0.
+
+    mix.py PROGRAM.fs ENTRY NDYN [INPUT_FILE] > residual.fs
+
+specializes word ENTRY of PROGRAM with all of its NDYN inputs dynamic (unknown until run
+time; NDYN must equal ENTRY's input count). If INPUT_FILE is given, its contents are the
+first, static, part of the program's input: KEY returns those characters at specialization
+time, and is residual once they are used up. `mix.py tsk.fs MAIN 0 STATIC`, with STATIC a
+program's source followed by a line RUN, is the first Futamura projection on the rung-1
+interpreter.
+
+Output: one residual word per memo key, named WORD-k; the entry is always ENTRY-0. Each is
+declared first by a DEFER line, since they may call each other in any order. Effects are
+written with placeholder names (`x x -- x`). The output has no MAIN; the caller adds one.
+A program whose control is all static is evaluated at specialization time, which can take
+as long as running it (or longer).
+
+Abstract values: ('S', n) a static number; ('C', n) a static number computed inside a
+dynamic IF (a candidate counter); ('P', a, b) a static pair of abstract values;
+('V', v) a dynamic value, held in residual stack slot v.
+
+Policy:
+- Every call is unfolded, unless the same (word, static skeleton of its inputs, input
+  position) is already being unfolded: then that key becomes a residual word ("memo"), and
+  the run restarts. Residual words' output shapes are found by iterating to a fixpoint.
+- Generalization: recursion under static control is unfolded; it ends by itself. A call
+  reached through a dynamic IF (the ancestor was entered outside that IF) from an ancestor
+  call of the same word whose static data has the same structure is generalized if every
+  number in which the two keys differ is a counter on at least one side ('C', computed inside
+  a dynamic IF): those numbers become dynamic, the generalized key becomes a residual word.
+  The innermost such ancestor is used. A 'C' tag stays with the number wherever it is
+  copied; keys compare numbers by value, ignoring the tag. Numbers from the program
+  (literals, and whatever static code computed outside dynamic IFs, such as a parser's
+  output) differ only as 'S' against 'S', so the interpreted program's text stays static.
+  That argument assumes the interpreter walks its program representation without computing
+  on it under dynamic control, as tsk.fs and toyi.fs do. An interpreter that indexes its
+  program with a program counter incremented inside a dynamic IF would have the counter
+  generalized and its dispatch left in the residual (the Witchhunter's pc.fs).
+- Structure that grows is not generalized. If one word has more than GROWTH (1000) nested
+  unfoldings under dynamic control, mix stops with "static data grows in structure". (A
+  homeomorphic-embedding test was tried first: as a trigger for refusal rather than for
+  generalization it fired on every case, since a small key embeds in almost any larger one.)
+- An IF on a dynamic flag becomes a residual IF. Each arm is specialized together with the
+  rest of the current word's body, and the two are joined at the word's end: static values
+  that differ are lifted to dynamic ones. So code size doubles with each dynamic IF that
+  follows another in the same word body.
+- The residual stack is tracked as a list of slots. Operands are brought to the top just
+  before use: by SWAP/ROT (free in a net) or, from deeper than the third slot, by a roll
+  built from PAIR/UNPAIR (one annihilation per level). A slot still referenced elsewhere is
+  copied (DUP/OVER, or a pick through PAIR/UNPAIR) rather than moved; a slot no longer
+  referenced is dropped. Operands already in order on top stay put; two or three are fetched
+  in the cheapest order and then reordered by SWAP/ROT; a first operand copied from depth 2
+  is moved up and copied there (ROT DUP).
+
+Each new memo key restarts the run from scratch, so time grows roughly quadratically with
+the number of residual words (the Witchhunter measured 24 s for 10 independent recursive
+words, 184 s for 20). A static /MOD by zero is left to run time, as the direct compile does.
+
+Refusals (exit 1 with a message): "static data grows in structure"; "unfolding too deep"
+(20000 nested unfoldings: also plain non-terminating static recursion); "no fixpoint" (100
+completed passes with output shapes still changing; restarts are not counted); "a residual word reads static input"; "the arms of a dynamic IF read different
+amounts of static input".
+"""
+import sys
+import itertools
+
+PRIMS = {'DUP', 'DROP', 'SWAP', 'OVER', 'ROT', '+', '-', '*', '=', '<', '/MOD',
+         'PAIR', 'UNPAIR', 'KEY', 'EMIT'}
+M32 = 0xFFFFFFFF
+NUM = ('S', 'C')
+GROWTH = 1000   # nested unfoldings of one word under dynamic control before refusing
+
+
+# ---------------------------------------------------------------- parsing
+
+def tokenize(src):
+    toks, i, n = [], 0, len(src)
+    while i < n:
+        if src[i].isspace():
+            i += 1
+            continue
+        j = i
+        while j < n and not src[j].isspace():
+            j += 1
+        t = src[i:j]
+        if t == '\\':
+            while j < n and src[j] != '\n':
+                j += 1
+        elif t == '(':
+            k = src.index(')', j)
+            toks.append(('effect', src[j:k].split()))
+            j = k + 1
+        elif t == '."':
+            k = src.index('"', j + 1)
+            toks.append(('dotq', src[j + 1:k]))
+            j = k + 1
+        else:
+            toks.append(('tok', t))
+        i = j
+    return toks
+
+
+class Word:
+    def __init__(self, name, ins, outs, body):
+        self.name, self.ins, self.outs, self.body = name, ins, outs, body
+
+
+def effect_counts(e):
+    k = e.index('--')
+    return k, len(e) - k - 1
+
+
+def parse(src):
+    toks = tokenize(src)
+    words, pos = {}, 0
+
+    def body(stop):
+        nonlocal pos
+        items = []
+        while True:
+            kind, t = toks[pos]
+            pos += 1
+            if kind == 'effect':
+                continue
+            if kind == 'dotq':
+                items.append(('dotq', t))
+            elif t in stop:
+                return items, t
+            elif t == 'IF':
+                th, end = body(('ELSE', 'THEN'))
+                el = []
+                if end == 'ELSE':
+                    el, _ = body(('THEN',))
+                items.append(('if', th, el))
+            elif t.isdigit():
+                items.append(('lit', int(t) & M32))
+            elif t in PRIMS:
+                items.append(('prim', t))
+            else:
+                items.append(('call', t))
+
+    while pos < len(toks):
+        kind, t = toks[pos]
+        pos += 1
+        if t == 'DEFER':
+            pos += 2
+        elif t == ':':
+            name = toks[pos][1]
+            ins, outs = effect_counts(toks[pos + 1][1])
+            pos += 2
+            b, _ = body((';',))
+            words[name] = Word(name, ins, outs, b)
+        else:
+            raise SystemExit(f'unexpected {t}')
+    return words
+
+
+# ---------------------------------------------------------------- abstract values
+
+_skel = {}
+_shape = {}
+
+
+def skel(v):
+    """v with its dynamic leaves forgotten. A fully static value is returned as itself, so
+    keys share structure and compare by identity where they can."""
+    if v[0] in NUM:
+        return v
+    if v[0] == 'V':
+        return VSK
+    hit = _skel.get(id(v))
+    if hit is not None and hit[0] is v:
+        return hit[1]
+    a, b = skel(v[1]), skel(v[2])
+    r = v if (a is v[1] and b is v[2]) else ('P', a, b)
+    _skel[id(v)] = (v, r)
+    return r
+
+
+VSK = ('V',)
+
+
+def leaves(v, out):
+    """The dynamic leaves of v, in canonical order: right to left, so that a list cell
+    (1 . (head . tail)) lays out its tail first and its head on top. The interpreter's
+    object stack, a list with its top first, then keeps its order on the residual stack.
+    (Left to right put the object stack upside down, and every access to its top needed a
+    roll: the Witchhunter's four.fs.) Every traversal that lays out slots uses this order."""
+    if v[0] == 'V':
+        out.append(v[1])
+    elif v[0] == 'P':
+        leaves(v[2], out)
+        leaves(v[1], out)
+    return out
+
+
+def instantiate(sk, fresh):
+    if sk[0] in NUM:
+        return sk
+    if sk[0] == 'P':
+        return ('P', instantiate(sk[1], fresh), instantiate(sk[2], fresh))
+    return ('V', next(fresh))
+
+
+def join_skel(a, b):
+    if a == b:
+        return a
+    if a[0] == 'P' and b[0] == 'P':
+        return ('P', join_skel(a[1], b[1]), join_skel(a[2], b[2]))
+    return ('V',)
+
+
+_norm = {}
+
+
+def norm(sk):
+    """A skeleton's identity: static numbers compared by value, whatever their origin."""
+    if sk[0] == 'C':
+        return ('S', sk[1])
+    if sk[0] != 'P':
+        return sk
+    hit = _norm.get(id(sk))
+    if hit is not None and hit[0] is sk:
+        return hit[1]
+    a, b = norm(sk[1]), norm(sk[2])
+    r = sk if (a is sk[1] and b is sk[2]) else ('P', a, b)
+    _norm[id(sk)] = (sk, r)
+    return r
+
+
+def norm_key(key):
+    return (key[0], tuple(norm(s) for s in key[1]), key[2])
+
+
+def shape_of(sk):
+    if sk[0] in NUM:
+        return '#'
+    if sk[0] == 'V':
+        return 'V'
+    hit = _shape.get(id(sk))
+    if hit is not None and hit[0] is sk:
+        return hit[1]
+    r = ('P', shape_of(sk[1]), shape_of(sk[2]))
+    _shape[id(sk)] = (sk, r)
+    return r
+
+
+def msg(a, k):
+    """Generalize k against its ancestor a (same shape): numbers that differ become dynamic
+    if they are counters ('C'). None if a number from the program differs."""
+    if a[0] in NUM:
+        if a[1] == k[1]:
+            return ('S', k[1])
+        return VSK if 'C' in (a[0], k[0]) else None
+    if a[0] == 'P':
+        l, r = msg(a[1], k[1]), msg(a[2], k[2])
+        return None if l is None or r is None else ('P', l, r)
+    return VSK
+
+
+def matches(g, k):
+    """Does memo skeleton g cover call skeleton k (g's dynamic parts may be static in k)?"""
+    if g[0] == 'V':
+        return True
+    if g[0] in NUM:
+        return k[0] in NUM and k[1] == g[1]
+    return k[0] == 'P' and matches(g[1], k[1]) and matches(g[2], k[2])
+
+
+def call_reqs(v, g, out):
+    """The residual arguments for value v passed as memo skeleton g."""
+    if g[0] == 'V':
+        out.append(('lit', v[1]) if v[0] in NUM else ('var', v[1]) if v[0] == 'V' else ('build', v))
+    elif g[0] == 'P':
+        call_reqs(v[2], g[2], out)
+        call_reqs(v[1], g[1], out)
+    return out
+
+
+class Restart(Exception):
+    pass
+
+
+class Bottom(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- residual code
+
+def roll(d):
+    """Bring the slot at depth d (0 = top) to the top."""
+    if d == 0:
+        return []
+    if d == 1:
+        return ['SWAP']
+    if d == 2:
+        return ['ROT']
+    return ['PAIR'] + roll(d - 1) + ['SWAP', 'UNPAIR', 'ROT']
+
+
+def unroll(d):
+    """Move the top slot down to depth d."""
+    if d == 0:
+        return []
+    if d == 1:
+        return ['SWAP']
+    if d == 2:
+        return ['ROT', 'ROT']
+    return ['ROT', 'ROT', 'PAIR', 'SWAP'] + unroll(d - 1) + ['UNPAIR']
+
+
+def pick(d):
+    """Copy the slot at depth d to the top."""
+    if d == 0:
+        return ['DUP']
+    if d == 1:
+        return ['OVER']
+    # PAIR the top two, so the slot is one shallower; copy it; put the pair back under it.
+    return ['PAIR'] + pick(d - 1) + ['SWAP', 'UNPAIR', 'ROT']
+
+
+def reorder(n, perm):
+    """Free shuffles (SWAP, ROT) turning the top n slots, holding items perm[0..n-1] bottom
+    first, into items 0..n-1 bottom first. n <= 3."""
+    start, goal = tuple(perm), tuple(range(n))
+    ops = {'SWAP': lambda t: t[:-2] + (t[-1], t[-2]),
+           'ROT': lambda t: (t[1], t[2], t[0]) if len(t) == 3 else None}
+    seen, frontier = {start: []}, [start]
+    while frontier and goal not in seen:
+        nxt = []
+        for t in frontier:
+            for name, f in ops.items():
+                u = f(t)
+                if u is not None and u not in seen:
+                    seen[u] = seen[t] + [name]
+                    nxt.append(u)
+        frontier = nxt
+    return seen[goal]
+
+
+class State:
+    """The abstract host stack, the residual stack (slot names, bottom first), and code."""
+
+    def __init__(self, ast, res, code, inp):
+        self.ast, self.res, self.code, self.inp = ast, res, code, inp
+
+    def copy(self):
+        return State(list(self.ast), list(self.res), list(self.code), self.inp)
+
+    def refs(self, extra=()):
+        c = {}
+        for v in self.ast:
+            for x in leaves(v, []):
+                c[x] = c.get(x, 0) + 1
+        for x in extra:
+            c[x] = c.get(x, 0) + 1
+        return c
+
+    def emit(self, *toks):
+        self.code.extend(toks)
+
+    def gc(self):
+        live = self.refs()
+        while True:
+            dead = [i for i, s in enumerate(self.res) if s not in live]
+            if not dead:
+                return
+            i = dead[-1]
+            d = len(self.res) - 1 - i
+            self.emit(*roll(d), 'DROP')
+            self.res.pop(i)
+
+    def place(self, reqs, fresh, keep=()):
+        """Bring reqs (('var', v) | ('lit', n) | ('build', P)) to the top, in order.
+        A var still wanted afterwards (in ast, in later reqs, or in keep) is copied."""
+        flat = []
+
+        def flatten(r):
+            if r[0] == 'build':
+                for x in leaves(r[1], []):
+                    flat.append(x)
+            elif r[0] == 'var':
+                flat.append(r[1])
+        for r in reqs:
+            flatten(r)
+        remaining = self.refs(list(flat) + list(keep))
+        # Operands already in order, right above every slot that stays, are left where they
+        # are: only the rest are moved, by rolls, on top of them. (Without this, a word with
+        # four or more live dynamic values paid PAIR/UNPAIR rolls on every call: the
+        # Witchhunter's four.fs, 531 interactions against 305 compiled directly.)
+        rem = dict(remaining)
+        moves = []
+        for r in reqs:
+            if r[0] == 'var':
+                rem[r[1]] -= 1
+                moves.append(rem[r[1]] == 0)
+            else:
+                moves.append(False)
+        moved = {r[1] for r, m in zip(reqs, moves) if m}
+        stay = [x for x in self.res if x not in moved]
+        fixed = 0
+        if self.res[:len(stay)] == stay:
+            above = self.res[len(stay):]
+            while (fixed < len(reqs) and fixed < len(above) and moves[fixed]
+                   and above[fixed] == reqs[fixed][1]):
+                fixed += 1
+        for r in reqs[:fixed]:
+            remaining[r[1]] -= 1
+        placed = 0
+
+        def one(r):
+            nonlocal placed
+            if r[0] == 'lit':
+                self.emit(str(r[1]))
+                self.res.append(('lit', next(fresh)))
+                placed += 1
+            elif r[0] == 'var':
+                v = r[1]
+                region = len(self.res) - placed
+                i = max(k for k in range(region) if self.res[k] == v)
+                d = len(self.res) - 1 - i
+                remaining[v] -= 1
+                if remaining[v] > 0 and d >= 2 and placed == 0:
+                    # Nothing placed yet: move the slot up (free for depth 2) and copy it
+                    # there, as `ROT DUP`, rather than copy it from below with PAIR/UNPAIR.
+                    self.emit(*roll(d), 'DUP')
+                    self.res.append(self.res.pop(i))
+                    self.res.append(v)
+                elif remaining[v] > 0:
+                    self.emit(*pick(d))
+                    self.res.append(v)
+                else:
+                    self.emit(*roll(d))
+                    self.res.append(self.res.pop(i))
+                placed += 1
+            else:
+                build(r[1])
+
+        def build(p):
+            nonlocal placed
+            if p[0] in NUM:
+                one(('lit', p[1]))
+            elif p[0] == 'V':
+                one(('var', p[1]))
+            else:
+                build(p[1])
+                build(p[2])
+                self.emit('PAIR')
+                self.res.pop()
+                placed -= 1
+        # Two or three plain operands may be cheaper to fetch in another order (a copy from
+        # depth 0 or 1 is a DUP or OVER; deeper ones pay PAIR/UNPAIR): fetch them in the
+        # cheapest order, then reorder them with SWAP and ROT, which cost nothing in nets.
+        # The direct order wins ties. (counter.fs's `OVER OVER SWAP <`: fetched in the
+        # order `<` wants, the second copy came from depth 2.)
+        seg = reqs[fixed:]
+        perm = tuple(range(len(seg)))
+        if 2 <= len(seg) <= 3 and all(r[0] in ('var', 'lit') for r in seg):
+            def cost(order):
+                res, rem, c, k = list(self.res), dict(remaining), 0, 0
+                for j in order:
+                    r = seg[j]
+                    if r[0] == 'lit':
+                        res.append(None)
+                    else:
+                        i = max(x for x in range(len(res) - k) if res[x] == r[1])
+                        d = len(res) - 1 - i
+                        rem[r[1]] -= 1
+                        if rem[r[1]] > 0 and d >= 2 and k == 0:
+                            c += roll(d).count('PAIR') + 1
+                            res.append(res.pop(i))
+                            res.append(r[1])
+                        elif rem[r[1]] > 0:
+                            c += sum(t in ('PAIR', 'DUP', 'OVER') for t in pick(d))
+                            res.append(r[1])
+                        else:
+                            c += roll(d).count('PAIR')
+                            res.append(res.pop(i))
+                    k += 1
+                return c
+            perm = min(itertools.permutations(range(len(seg))), key=cost)
+        for j in perm:
+            one(seg[j])
+        if list(perm) != sorted(perm):
+            n = len(seg)
+            self.emit(*reorder(n, perm))
+            top = self.res[-n:]
+            self.res[-n:] = [top[perm.index(j)] for j in range(n)]
+        return fixed + placed
+
+    def consume(self, n):
+        del self.res[len(self.res) - n:]
+
+
+def req_of(v):
+    return ('lit', v[1]) if v[0] in NUM else ('var', v[1]) if v[0] == 'V' else ('build', v)
+
+
+# ---------------------------------------------------------------- the specializer
+
+class Mix:
+    def __init__(self, words, inp=''):
+        self.words = words
+        self.input = inp
+        self.dyn = 0           # how many dynamic IFs we are inside
+        self.memo = set()      # keys that become residual words
+        self.shapes = {}       # key -> out skeleton (list), learned by iteration
+        self.names = {}        # key -> residual word name
+        self.defs = {}         # name -> (ins, outs, code)
+        self.fresh = itertools.count()
+        self.unfolding = []
+        self.saw_bottom = False
+        self.generalized = 0
+
+    def name_of(self, key):
+        if key not in self.names:
+            self.names[key] = f'{key[0]}-{len(self.names)}'.replace('?', 'Q')
+        return self.names[key]
+
+    # -- one word specialized as a residual definition
+    def spec_def(self, key):
+        w = self.words[key[0]]
+        args = [instantiate(sk, self.fresh) for sk in key[1]]
+        params = [x for a in args for x in leaves(a, [])]
+        st = State(args, list(params), [], key[2])
+        self.unfolding.append((key, self.dyn))
+        try:
+            st = self.seq(w.body, st, 0, w.outs)
+        finally:
+            self.unfolding.pop()
+        if key != self.root and st.inp != key[2]:
+            raise SystemExit(f'{key[0]}: a residual word reads static input')
+        outs = st.ast
+        shape = [skel(o) for o in outs]
+        old = self.shapes.get(key)
+        if old is not None:
+            shape = [join_skel(a, b) for a, b in zip(old, shape)]
+        if old != shape:
+            self.shapes[key] = shape
+            self.changed = True
+        n = self.settle(st, [], self.lift_reqs(outs, shape))
+        self.defs[self.name_of(key)] = (len(params), n, st.code)
+
+    def settle(self, st, keep, reqs):
+        """End a body: leave exactly keep (slots, in order, at the bottom) and then reqs."""
+        st.ast = []
+        want = set(keep)
+        for r in reqs:
+            if r[0] == 'var':
+                want.add(r[1])
+            elif r[0] == 'build':
+                want |= set(leaves(r[1], []))
+        while True:
+            dead = [i for i, s in enumerate(st.res) if s not in want]
+            if not dead:
+                break
+            i = dead[-1]
+            st.emit(*roll(len(st.res) - 1 - i), 'DROP')
+            st.res.pop(i)
+        if st.res[:len(keep)] == list(keep):
+            n = st.place(reqs, self.fresh, keep=keep)
+            assert len(st.res) == len(keep) + n, (st.res, keep, n)
+        else:
+            n = st.place([('var', s) for s in keep] + reqs, self.fresh) - len(keep)
+            assert len(st.res) == len(keep) + n, (st.res, keep, n)
+        return n
+
+    def lift_reqs(self, outs, shape):
+        reqs = []
+
+        def go(v, sk):
+            if sk[0] in NUM:
+                return
+            if sk[0] == 'P' and v[0] == 'P':
+                go(v[2], sk[2])
+                go(v[1], sk[1])
+                return
+            reqs.append(req_of(v))
+        for v, sk in zip(outs, shape):
+            go(v, sk)
+        return reqs
+
+    # -- a sequence of items: the rest of a word's body. base: the depth of ast below the
+    # word's inputs; outs: how many values the word leaves.
+    def seq(self, items, st, base, outs):
+        for idx, it in enumerate(items):
+            kind = it[0]
+            if kind == 'lit':
+                st.ast.append(('S', it[1]))
+            elif kind == 'dotq':
+                st.emit(f'." {it[1]}"')
+            elif kind == 'prim':
+                self.prim(it[1], st)
+            elif kind == 'call':
+                self.call(it[1], st)
+            elif kind == 'if':
+                f = st.ast.pop()
+                rest = items[idx + 1:]
+                if f[0] in NUM:
+                    return self.seq((it[1] if f[1] else it[2]) + rest, st, base, outs)
+                n = st.place([req_of(f)], self.fresh)
+                st.consume(n)
+                st.gc()
+                return self.dyn_if(it[1] + rest, it[2] + rest, st, base, outs)
+            else:
+                raise SystemExit(f'bad item {it}')
+        return st
+
+    def dyn_if(self, then, els, st, base, outs):
+        arms = []
+        self.dyn += 1
+        try:
+            for arm in (then, els):
+                try:
+                    arms.append(self.seq(arm, st.copy(), base, outs))
+                except Bottom:
+                    arms.append(None)
+                    self.saw_bottom = True
+        finally:
+            self.dyn -= 1
+        a, b = arms
+        if a is not None and b is not None and a.inp != b.inp:
+            raise SystemExit('the arms of a dynamic IF read different amounts of static input')
+        if a is None and b is None:
+            raise Bottom()
+        if a is None or b is None:
+            return a or b
+        beneath = st.ast[:base]
+        assert a.ast[:base] == beneath and b.ast[:base] == beneath
+        oa, ob = a.ast[base:], b.ast[base:]
+        shape = [join_skel(skel(x), skel(y)) for x, y in zip(oa, ob)]
+        under = set(x for v in beneath for x in leaves(v, []))
+        keep = [s for s in st.res if s in under]
+        for arm, outv in ((a, oa), (b, ob)):
+            self.settle(arm, keep, self.lift_reqs(outv, shape))
+        assert len(a.res) == len(b.res)
+        jv = [next(self.fresh) for _ in range(len(a.res) - len(keep))]
+        it = iter(jv)
+
+        def inst(sk):
+            if sk[0] in NUM:
+                return sk
+            if sk[0] == 'P':
+                r = inst(sk[2])
+                return ('P', inst(sk[1]), r)
+            return ('V', next(it))
+        outv = [inst(sk) for sk in shape]
+        k = len(st.code)
+        code = st.code + ['IF'] + a.code[k:] + ['ELSE'] + b.code[k:] + ['THEN']
+        return State(list(beneath) + outv, keep + jv, code, a.inp)
+
+    def prim(self, p, st):
+        a = st.ast
+        if p == 'DUP':
+            a.append(a[-1])
+        elif p == 'DROP':
+            a.pop()
+            st.gc()
+        elif p == 'SWAP':
+            a[-1], a[-2] = a[-2], a[-1]
+        elif p == 'OVER':
+            a.append(a[-2])
+        elif p == 'ROT':
+            a.append(a.pop(-3))
+        elif p == 'PAIR':
+            y = a.pop()
+            x = a.pop()
+            a.append(('P', x, y))
+        elif p == 'UNPAIR':
+            x = a.pop()
+            if x[0] == 'P':
+                a.extend([x[1], x[2]])
+            else:
+                self.residual(st, [x], 'UNPAIR', 2)
+        elif p in ('+', '-', '*', '=', '<', '/MOD'):
+            y = a.pop()
+            x = a.pop()
+            if x[0] in NUM and y[0] in NUM and not (p == '/MOD' and y[1] == 0):
+                u, v = x[1], y[1]
+                if p == '/MOD':
+                    t = 'C' if self.dyn else 'S'
+                    a.extend([(t, u % v), (t, u // v)])
+                else:
+                    r = {'+': u + v, '-': u - v, '*': u * v, '=': int(u == v), '<': int(u < v)}[p]
+                    a.append(('C' if self.dyn else 'S', r & M32))
+            else:
+                self.residual(st, [x, y], p, 2 if p == '/MOD' else 1)
+        elif p == 'EMIT':
+            self.residual(st, [a.pop()], 'EMIT', 0)
+        elif p == 'KEY':
+            if st.inp < len(self.input):
+                a.append(('S', ord(self.input[st.inp])))
+                st.inp += 1
+            else:
+                self.residual(st, [], 'KEY', 1)
+
+    def residual(self, st, operands, tok, nout):
+        n = st.place([req_of(x) for x in operands], self.fresh)
+        st.emit(tok)
+        st.consume(n)
+        for _ in range(nout):
+            v = next(self.fresh)
+            st.res.append(v)
+            st.ast.append(('V', v))
+        st.gc()
+
+    def find_memo(self, key):
+        n = norm_key(key)
+        if n in self.memo:
+            return n
+        cands = [g for g in self.memo if g[0] == key[0] and g[2] == key[2]
+                 and len(g[1]) == len(key[1])
+                 and all(matches(a, b) for a, b in zip(g[1], key[1]))]
+        return min(cands, key=repr) if cands else None   # deterministic
+
+    def call(self, name, st):
+        w = self.words[name]
+        args = st.ast[len(st.ast) - w.ins:]
+        key = (name, tuple(skel(x) for x in args), st.inp)
+        g = self.find_memo(key)
+        if g is not None:
+            self.wanted.add(g)
+            if g not in self.shapes:
+                raise Bottom()
+            del st.ast[len(st.ast) - w.ins:]
+            reqs = []
+            for a, sk in zip(args, g[1]):
+                call_reqs(a, sk, reqs)
+            n = st.place(reqs, self.fresh)
+            st.emit(self.name_of(g))
+            st.consume(n)
+            for sk in self.shapes[g]:
+                st.ast.append(self.inst_out(sk, st))
+            st.gc()
+            return
+        nk = norm_key(key)
+        same = [(u, d) for u, d in self.unfolding if u[0] == name and u[2] == key[2]]
+        if len(same) > GROWTH and sum(1 for _, d in same if d < self.dyn) > GROWTH:
+            raise SystemExit(f'{name}: more than {GROWTH} nested unfoldings under dynamic '
+                             'control: static data grows in structure, and generalizing '
+                             'structure is not implemented')
+        if any(norm_key(u) == nk for u, _ in same):
+            self.memo.add(nk)
+            raise Restart()
+        ks = None
+        for u, d in reversed(same):
+            if d >= self.dyn:      # not reached through a dynamic IF from u: static control
+                continue
+            ks = ks or tuple(map(shape_of, key[1]))
+            if tuple(map(shape_of, u[1])) != ks:
+                continue
+            gen = [msg(a, b) for a, b in zip(u[1], key[1])]
+            if all(x is not None for x in gen):
+                self.memo.add((name, tuple(gen), key[2]))
+                self.generalized += 1
+                raise Restart()
+        if len(self.unfolding) > 20000:
+            raise SystemExit('unfolding too deep: generalization needed')
+        self.unfolding.append((key, self.dyn))
+        try:
+            base = len(st.ast) - w.ins
+            st2 = self.seq(w.body, st, base, w.outs)
+        finally:
+            self.unfolding.pop()
+        st.ast, st.res, st.code = st2.ast, st2.res, st2.code
+
+    def inst_out(self, sk, st):
+        if sk[0] in NUM:
+            return sk
+        if sk[0] == 'P':
+            r = self.inst_out(sk[2], st)
+            return ('P', self.inst_out(sk[1], st), r)
+        v = next(self.fresh)
+        st.res.append(v)
+        return ('V', v)
+
+    # -- the driver: iterate until no new memo keys, no shape changes, no bottoms
+    def run(self, entry, ndyn):
+        w = self.words[entry]
+        assert ndyn == w.ins, 'spike: all of ENTRY\'s inputs are dynamic'
+        root = (entry, tuple(('V',) for _ in range(ndyn)), 0)
+        self.root = root
+        self.name_of(root)
+        self.memo.add(root)
+        passes = 0          # completed passes; restarts (each adds a memo key) are not counted
+        restarts = 0
+        while passes < 100:
+            self.changed = False
+            self.saw_bottom = False
+            self.defs = {}
+            self.wanted = {root}
+            try:
+                done = set()
+                while True:
+                    todo = sorted((k for k in self.wanted if k not in done), key=self.name_of)
+                    if not todo:
+                        break
+                    for k in todo:
+                        done.add(k)
+                        try:
+                            self.spec_def(k)
+                        except Bottom:
+                            self.saw_bottom = True
+            except Restart:
+                restarts += 1
+                continue
+            passes += 1
+            if not self.changed and not self.saw_bottom:
+                self.restarts = restarts
+                return root, passes - 1
+        raise SystemExit('no fixpoint after 100 passes (output shapes still changing)')
+
+
+def render(mix, root):
+    lines = []
+    order = sorted(mix.defs, key=lambda n: (n != mix.name_of(root), n))
+    for name in reversed(order):
+        ins, outs, code = mix.defs[name]
+        eff = ' '.join(['x'] * ins) + ' -- ' + ' '.join(['x'] * outs)
+        lines.append(f': {name} ( {eff.strip()} ) ' + ' '.join(code) + ' ;')
+    return lines
+
+
+def main():
+    src = open(sys.argv[1]).read()
+    entry, ndyn = sys.argv[2], int(sys.argv[3])
+    inp = open(sys.argv[4]).read() if len(sys.argv) > 4 else ''
+    mix = Mix(parse(src), inp)
+    root, iters = mix.run(entry, ndyn)
+    # residual words may call each other in any order: declare them first
+    for name in mix.defs:
+        ins, outs, _ = mix.defs[name]
+        eff = (' '.join(['x'] * ins) + ' -- ' + ' '.join(['x'] * outs)).strip()
+        print(f'DEFER {name} ( {eff} )')
+    for line in render(mix, root):
+        print(line)
+    print(f'\\ mix: {iters + 1} passes, {mix.restarts} restarts, {len(mix.memo)} memo keys, '
+          f'{mix.generalized} generalizations', file=sys.stderr)
+
+
+if __name__ == '__main__':
+    import threading
+    sys.setrecursionlimit(1000000)
+    threading.stack_size(1 << 29)
+    status = []
+
+    def run():
+        try:
+            main()
+            status.append(0)
+        except SystemExit as e:          # a refusal: in a thread it would be silent
+            if e.code not in (None, 0):
+                print(f'mix: {e.code}', file=sys.stderr)
+            status.append(1 if e.code not in (None, 0) else 0)
+    t = threading.Thread(target=run)
+    t.start()
+    t.join()
+    sys.exit(status[0] if status else 1)

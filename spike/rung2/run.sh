@@ -1,0 +1,124 @@
+#!/bin/sh
+# Rung 2: checks the prototype mix.py, in three parts. Each compares program outputs and
+# prints them with the Total interactions of `ivm run -d`; any mismatch is a FAIL, and the
+# script exits 1 if there was one.
+#  1. toy:   each cases/*.fs (it defines E ( n -- )) compiled directly with MAIN = `n E`, run
+#            by the toy interpreter (toyi.fs + quote.py), and as the residual of mix.py
+#            specializing the toy to it. Cases quote.py cannot quote (PAIR, UNPAIR, KEY, .")
+#            are n/a here.
+#  2. tsk:   the same cases with n read from the input (READ is added), compiled directly,
+#            run by tsk.fs's interpreter (source, RUN, input), and as the residual of
+#            mix(tsk.fs, source + RUN), the first projection on the rung-1 interpreter.
+#  3. tests: tests/*.fs (not err_*) through mix(tsk.fs, source + RUN), against NAME.out, with
+#            NAME.in as the program's input. tests/fib.fs is skipped: its control is all
+#            static, so mix would run FIB(20) at specialization time (minutes, in Python).
+#  4. progs: whole programs from the review (progs/README.md) through mix(tsk.fs, source),
+#            on each line of NAME.in (else of progs/default.in) as input, against the
+#            direct compile.
+# In parts 1, 2 and 4 a residual that costs more interactions than the direct compile is a
+# FAIL too. A case in REFUSE must instead be refused by mix with the given message.
+# Outputs go to out/. Needs IVM (default: ivm on PATH) and python3.
+set -u
+cd "$(dirname "$0")"
+IVM=${IVM:-ivm}
+command -v "$IVM" >/dev/null || { echo "no ivm: set IVM"; exit 2; }
+T=../../boot/tsk.iv
+REFUSE_grows='grows in structure'
+CASES="fib evenodd sumsq rotover counter counters twins keys grows"
+mkdir -p out
+fail=0
+# run NET INPUT TAG: prints "OUTPUT TOTAL"; OUTPUT has newlines removed
+# Each run is cut off after LIMIT seconds (default 300): its output is then "timeout".
+LIMIT=${LIMIT:-300}
+run() { out=$(printf "$2" | timeout $LIMIT "$IVM" run -d "$1" 2> "$1.$3.stats" | tr '\n' '/')
+        grep -q Total "$1.$3.stats" && echo "$out $(awk '/Total/ {print $2}' "$1.$3.stats")" || echo "timeout"; }
+compile() { "$IVM" run --no-stats "$T" < "$1" > "$1.iv"; ! grep -q '^//' "$1.iv"; }
+nof() { echo "${1% *}"; }    # the output part of "OUTPUT TOTAL"
+nval() { case $1 in counter|counters|twins|grows) echo 7;; keys) echo 20;; *) echo 20;; esac; }
+tot() { echo "${1##* }" | tr -d '_'; }    # the Total part of "OUTPUT TOTAL"
+check() { # name, expected output, then "label value" pairs; the first is the direct compile,
+          # and a pair labelled "residual" must not cost more than it
+  name=$1; want=$2; shift 2; line=$(printf '%-9s' "$name"); ok=1; base=""; why=""
+  while [ $# -gt 0 ]; do
+    line="$line | $1: $2"
+    case $2 in
+      "n/a"*) ;;
+      "refused"*) ok=0;;
+      timeout) ok=0; why="timeout";;
+      *) [ "$(nof "$2")" = "$want" ] || { ok=0; why="output"; }
+         [ -z "$base" ] && base=$(tot "$2")
+         if [ "$1" = residual ] && [ -n "$base" ] && [ "$(tot "$2")" -gt "$base" ] 2>/dev/null; then ok=0; why="cost"; fi;;
+    esac
+    shift 2
+  done
+  [ $ok = 1 ] && echo "ok   $line" || { echo "FAIL ($why) $line"; fail=1; }
+}
+mixrun() { # program static-input-or-empty entry ndyn out.fs: 0 ok, 1 refused (message in out.fs.err)
+  if [ -n "$2" ]; then python3 mix.py "$1" "$3" "$4" "$2" > "$5" 2> "$5.err"; else python3 mix.py "$1" "$3" "$4" > "$5" 2> "$5.err"; fi
+}
+
+echo "== 1. toy interpreter: direct | toy | mix(toy, program)"
+for c in $CASES; do
+  n=$(nval $c); f=cases/$c.fs
+  { cat $f; echo ": MAIN ( -- ) $n E 10 EMIT ;"; } > out/$c-direct.fs
+  if ! python3 quote.py $f E > out/$c-prog.fs 2>/dev/null; then echo "n/a  $c (quote.py: not in the toy's language)"; continue; fi
+  sed -i.bak "s/: MAIN ( -- ) 20 GO/: MAIN ( -- ) $n GO/" out/$c-prog.fs
+  cat toyi.fs out/$c-prog.fs > out/$c-toy.fs
+  compile out/$c-direct.fs && d=$(run out/$c-direct.fs.iv '' d) || d="compile error"
+  compile out/$c-toy.fs && t=$(run out/$c-toy.fs.iv '' t) || t="compile error"
+  if mixrun out/$c-toy.fs "" GO 1 out/$c-resid.fs; then
+    echo ": MAIN ( -- ) $n GO-0 10 EMIT ;" >> out/$c-resid.fs
+    compile out/$c-resid.fs && r=$(run out/$c-resid.fs.iv '' r) || r="compile error"
+  else r="refused: $(tail -1 out/$c-resid.fs.err)"; fi
+  eval "rf=\${REFUSE_$c:-}"
+  if [ -n "$rf" ]; then case $r in *"$rf"*) echo "ok   $c refused as expected";; *) echo "FAIL $c: expected refusal '$rf', got $r"; fail=1;; esac; continue; fi
+  check $c "$(nof "$d")" direct "$d" toy "$t" residual "$r"
+done
+
+echo "== 2. rung-1 interpreter: direct | tsk.fs RUN | mix(tsk.fs, source)"
+for c in $CASES; do
+  n=$(nval $c)
+  { cat cases/$c.fs; echo ': READ ( n -- n ) KEY DUP 48 < IF DROP ELSE 48 - SWAP 10 * + READ THEN ;'
+    echo ': MAIN ( -- ) 0 READ E 10 EMIT ;'; } > out/$c-read.fs
+  in="$n\nAB7\n"
+  compile out/$c-read.fs && d=$(run out/$c-read.fs.iv "$in" d) || d="compile error"
+  { cat out/$c-read.fs; echo; echo RUN; } > out/$c-static.txt
+  i=$( (cat out/$c-static.txt; printf "$in") | "$IVM" run -d "$T" 2> out/$c-interp.stats | tr '\n' '/'); i="$i $(awk '/Total/ {print $2}' out/$c-interp.stats)"
+  if mixrun ../../tsk.fs out/$c-static.txt MAIN 0 out/$c-tsk-resid.fs; then
+    sed -i.bak 's/MAIN-0/MAIN/g' out/$c-tsk-resid.fs    # the entry is MAIN itself: no wrapper call
+    compile out/$c-tsk-resid.fs && r=$(run out/$c-tsk-resid.fs.iv "$in" r) || r="compile error"
+  else r="refused: $(tail -1 out/$c-tsk-resid.fs.err)"; fi
+  eval "rf=\${REFUSE_$c:-}"
+  if [ -n "$rf" ]; then case $r in *"$rf"*) echo "ok   $c refused as expected";; *) echo "FAIL $c: expected refusal '$rf', got $r"; fail=1;; esac; continue; fi
+  check $c "$(nof "$d")" direct "$d" "tsk RUN" "$i" residual "$r"
+done
+
+echo "== 3. tests/*.fs: golden | mix(tsk.fs, source)"
+for t in ../../tests/*.fs; do
+  n=$(basename $t .fs); case $n in err_*|fib) continue;; esac
+  { cat $t; echo; echo RUN; } > out/t-$n-static.txt
+  in=''; [ -f ../../tests/$n.in ] && in=$(cat ../../tests/$n.in | sed 's/$/\\n/' | tr -d '\n')
+  if mixrun ../../tsk.fs out/t-$n-static.txt MAIN 0 out/t-$n-resid.fs; then
+    sed -i.bak 's/MAIN-0/MAIN/g' out/t-$n-resid.fs
+    compile out/t-$n-resid.fs && r=$(run out/t-$n-resid.fs.iv "$in" r) || r="compile error"
+  else r="refused: $(tail -1 out/t-$n-resid.fs.err)"; fi
+  check $n "$(tr '\n' '/' < ../../tests/$n.out)" residual "$r"
+done
+
+echo "== 4. progs from the review: direct | mix(tsk.fs, source), per input"
+for p in progs/*.fs; do
+  n=$(basename $p .fs)
+  command cp -f $p out/p-$n.fs
+  compile out/p-$n.fs || { echo "FAIL $n: tsk rejects it"; fail=1; continue; }
+  { cat $p; echo; echo RUN; } > out/p-$n-static.txt
+  if mixrun ../../tsk.fs out/p-$n-static.txt MAIN 0 out/p-$n-resid.fs; then
+    sed -i.bak 's/MAIN-0/MAIN/g' out/p-$n-resid.fs
+    compile out/p-$n-resid.fs || { echo "FAIL $n: residual rejected"; fail=1; continue; }
+  else echo "FAIL $n: refused: $(tail -1 out/p-$n-resid.fs.err)"; fail=1; continue; fi
+  if [ -f progs/$n.in ]; then ins=progs/$n.in; else ins=progs/default.in; fi
+  while IFS= read -r i; do
+    d=$(run out/p-$n.fs.iv "$i\n" d); r=$(run out/p-$n-resid.fs.iv "$i\n" r)
+    check "$n<$i" "$(nof "$d")" direct "$d" residual "$r"
+  done < $ins
+done
+exit $fail

@@ -322,15 +322,35 @@ DEFER EVAL ( S mode -- S )
   ELSE DUP 10 = IF DROP N-POP SWAP N-POP SWAP N-POP ROT ROT SWAP N-PUSH ROT N-PUSH SWAP N-PUSH
   ELSE DUP 16 < IF N-BIN ELSE NP-B
   THEN THEN THEN THEN THEN THEN ;
-\ A call: run the callee's body, then go on with the rest.
-\ The body of the word with this id, copying only that body (defs holds every body).
+\ A call. The callee's body and input count are looked up by id in defs (which holds every
+\ body), copying only what is found. An id not in defs gives an empty body and 0 inputs;
+\ the checker has already refused a call to an unknown word, so that cannot happen.
 : LOOK ( id d -- d body )
   NIL? IF NIP NIL
   ELSE UNCONS ROT ROT T1@ ROT 2DUP =
     IF DROP DROP TL4@ -ROT SWAP CONS SWAP ELSE NIP ROT LOOK ROT ROT CONS SWAP THEN
   THEN ;
 : N-LOOK ( N id -- N body ) SWAP UNPAIR ROT SWAP UNPAIR -ROT LOOK -ROT SWAP PAIR ROT SWAP PAIR SWAP ;
-: N-CALL ( N id -- N ) N-LOOK SWAP N-DRAIN -ROT SWAP N-SETI 0 EVAL SWAP N-SETI ;
+: LOOK-INS ( id d -- d ins )
+  NIL? IF NIP 0
+  ELSE UNCONS ROT ROT T1@ ROT 2DUP =
+    IF DROP DROP T2@ -ROT SWAP CONS SWAP ELSE NIP ROT LOOK-INS ROT ROT CONS SWAP THEN
+  THEN ;
+: N-INS ( N id -- N ins ) SWAP UNPAIR ROT SWAP UNPAIR -ROT LOOK-INS -ROT SWAP PAIR ROT SWAP PAIR SWAP ;
+\ SPLITN: the list's first n items (front, top first) and what is under them (rest). The
+\ checker guarantees the list is long enough; a short list would give a short front.
+: SPLITN ( l n -- rest front ) DUP 0= IF DROP NIL ELSE 1 - SWAP UNCONS ROT SPLITN ROT SWAP CONS THEN ;
+\ APPEND: front on top of rest.
+: APPEND ( front rest -- l ) SWAP NIL? IF DROP ELSE UNCONS ROT APPEND CONS THEN ;
+\ N-SPLIT: N's stack becomes its top n items; the items under them are returned as rest.
+: N-SPLIT ( N n -- N rest ) SWAP UNPAIR -ROT SWAP SPLITN ROT PAIR SWAP ;
+\ N-JOIN: N's stack (the callee's results) is put back on top of rest.
+: N-JOIN ( N rest -- N ) SWAP UNPAIR -ROT SWAP APPEND SWAP PAIR ;
+\ N-RUN: run the callee's body on N's stack, then go on with the caller's remaining items.
+: N-RUN ( N id -- N ) N-LOOK SWAP N-DRAIN -ROT SWAP N-SETI 0 EVAL SWAP N-SETI ;
+\ The callee gets only the items its effect takes, so the stack it sees has the same depth
+\ at every call: a specializer then meets the same state at every recursion (rung 2).
+: N-CALL ( N id -- N ) DUP ROT SWAP N-INS N-SPLIT ROT ROT SWAP N-RUN SWAP N-JOIN ;
 : STEP-N ( N item -- N )
   UNPAIR SWAP DUP 0 = IF DROP N-PUSH ELSE DUP 1 = IF DROP N-PRIM
   ELSE DUP 2 = IF DROP N-CALL ELSE 4 = IF .STR ELSE DROP THEN THEN THEN THEN ;
