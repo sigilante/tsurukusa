@@ -220,7 +220,7 @@ analysis must compute them per variant.
 
 ## Step 2 (2026-12-05): `mix` in L0
 
-`mix.fs` is a specializer for L0, written in L0, about 470 lines. `build.sh` puts `tsk.fs`'s
+`mix.fs` is a specializer for L0, written in L0, about 560 lines. `build.sh` puts `tsk.fs`'s
 front end in front of it (the lexer, the parser into bodies, the dictionary, the checker: the
 part before "Compiling everything"), so `mix.fs` reads and checks its subject as `tsk` does,
 and compiles it with `boot/tsk.iv` to `out/mix.iv`.
@@ -256,51 +256,94 @@ write in L0: the restarts.
 argument order mistake that keeps the depth right, and one of those cost a debugging session:
 `SET-SHAPE` was handed the shape list as if it were the state.
 
-**Results** (`run-l0.sh`). These are spike/rung2's toy cases: the toy interpreter running
-each program, with `MAIN` reading n from the input, specialized by `mix.fs` with the points
-`CALL EVAL READ READ`. The residual is compiled by `tsk` and run on n, against the case
-compiled directly.
+**Results.** `run-l0.sh` (after spike/rung2/run.sh, which writes the cases to
+`spike/rung2/out/`) runs two routes. `TSK=1 ./run-l0.sh` adds the second; the log of the run
+below is `results-step2.log`.
 
-| Case | Compiled directly | `mix.fs` residual | `mix.fs` run (interactions) |
-|---|---|---|---|
-| fib | 350,385 | **350,369** | 133.2M |
-| evenodd | 698 | **682** | 175.1M |
-| sumsq | 605 | **589** | 205.7M |
-| rotover | 139 | **112** | 144.3M |
-| counter | 194 | **183** | 66.1M |
-| counters | 425 | **407** | 284.2M |
-| twins | 155 | **143** | 73.7M |
+- **The toy route:** spike/rung2's toy interpreter running each program, with `MAIN` reading
+  n from the input, specialized with the points `CALL EVAL READ READ`.
+- **The `tsk.fs` route:** the rung-1 interpreter, `tsk.fs`, with the case's source and `RUN`
+  as static input, specialized with the point `N-RUN EVAL`.
 
-Every residual prints what the direct compile prints and costs less. For fib, the residual
-is the source program: `X2` is FIB token for token apart from a `SWAP SWAP`, `X3` is `.`, `X1`
-is `READ`, and `READ`'s first step is unrolled into `MAIN`. This is the first Futamura
-projection performed by a specializer written in L0, running on the IVM. All seven runs
-together take 20 s.
+In both, the residual is compiled by `tsk` and run on n, against the case compiled directly.
 
-**`tsk.fs` as the subject.** `mix.fs` applied to the rung-1 interpreter, `tsk.fs`, and the
-FIB source as static input (`N-RUN EVAL ;` as the one point) returns FIB. The residual is
-token for token the toy route's, 350,369 interactions against 350,385 compiled directly. The
-run cost 6.6 billion interactions (9 minutes, single core, on a loaded machine; heap 2.1
-MB). Almost all of that is `mix.fs` simulating `tsk`'s parser and checker on the source:
-`tsk` itself spends 30,817 interactions running `: MAIN ( -- ) 65 EMIT 10 EMIT ;`, which
-`mix.fs` specializes in 451M, about 15,000 times as much.
+| Case | Compiled directly | Residual, both routes | `mix.fs` run: toy | `mix.fs` run: `tsk.fs` |
+|---|---|---|---|---|
+| fib | 350,385 | **350,369** | 91.4M | 6.48G |
+| evenodd | 698 | **682** | 118.0M | 9.46G |
+| sumsq | 605 | **589** | 143.3M | 9.66G |
+| rotover | 139 | **112** | 89.4M | 6.45G |
+| counter | 194 | **183** | 44.7M | 4.48G |
+| counters | 425 | **407** | 201.3M | 14.03G |
+| twins | 155 | **143** | 51.2M | 5.64G |
+| keys | 143 | **119** | (not in the toy's language) | 7.10G |
 
-Two changes made that affordable, and the toy cases still pass after both:
+Every residual prints what the direct compile prints and costs less, and the two routes give
+the same residual. For fib, the residual is the source program:
 
-- **The subject's words are indexed.** They used to be a list walked twice per call, which
-  cost hundreds of interactions per word defined: about 250K per simulated call in `tsk.fs`.
-  They are now a binary trie on the word id. That halved the tiny run (878M to 451M).
-- **A fully static pair gets its own tag** (4), so walks for slots, skeletons and keys skip
-  it whole, and the globals are no longer copied when a dynamic IF forks the state.
+- `X2` is FIB token for token, apart from a `SWAP SWAP` (free in a net);
+- `X3` is `.`;
+- `X1` is `READ`, also with a `SWAP SWAP`;
+- `READ`'s first step is unrolled into `MAIN`, leaving a `0 +`.
 
-A simulated step of a static loop still costs about 5K interactions. The deep record fields
-read on every step are the likely next cost to cut; this has not been profiled.
+This is the first Futamura projection, performed by a specializer written in L0 and running
+on the IVM, on both a toy interpreter and the rung-1 interpreter. The whole run took 11.6
+minutes on one core.
 
-Not yet in `mix.fs`:
+Almost all of a `tsk.fs`-route run is `mix.fs` simulating `tsk`'s parser and checker on the
+source: a simulated step costs about 5K interactions. Two changes made the route affordable:
 
-- **More `tsk.fs` cases.** Only FIB and the tiny program have been run; the rest take
-  minutes each.
-- **`mix.py`'s cheaper placement of operands.**
-- **Refusals.** Growing structure and unequal reads of static input are not refused with a
-  message. Non-termination shows only as "no fixpoint" after 30 passes.
-- **Self-application,** which is step 3 onward.
+- **The subject's words are indexed.** They were a list, walked twice per call: about 250K
+  interactions per simulated call in `tsk.fs`. They are now a binary trie on the word id,
+  sized to the subject.
+- **A fully static pair has its own tag** (4), so walks for slots, skeletons and keys skip
+  it whole. The globals are not copied when a dynamic IF forks the state, and the full
+  collection of dead slots runs only at forks and at the end of a body.
+
+**Review** (Angel, Gnome, Golem; 2026-12-05).
+
+- **No wrong output.** The Gnome ran about 40 programs and 90 inputs through `mix.fs` (the
+  review programs of spike/rung2/progs, tests/*.fs, and its own probes), and found no case
+  whose residual printed anything other than the direct compile did.
+- **But `mix.fs` failed open.** Several inputs gave a wrong residual or no answer, with exit
+  0. These are now fixed, each refusing with a `// error: mix:` line in place of the residual
+  (the form of `tsk`'s own errors, which `build.sh` and `run-l0.sh` check for):
+  - **Word ids of 1024 and up aliased** lower ones in the trie, which then had 10 levels.
+    The trie is now as deep as the subject needs.
+  - **A misspelled point name became word 0.** It is now refused, as is a point list that is
+    not pairs ending with `;`. Before, an empty input hung.
+  - **A call to a word declared but never defined** became the literal 0. It is now refused.
+  - **The depth limit made an arm dead,** and the other arm was adopted: a wrong residual,
+    caught only by `tsk`'s check of the result. It is now refused.
+  - **"No fixpoint" was a comment** before an empty or partial residual. It is now refused.
+  - **A missing specialization point hung.** A recursive word reached inside a residual IF,
+    not listed as a point, was unfolded without end. An exponential tree was explored before
+    the depth limit, then unwound slowly after it. More than 200 nested unfoldings under
+    dynamic control are now refused; after a refusal nothing more is explored (a second
+    arm is skipped, both arms of a join are dead). FIB with its point missing is refused in
+    6.5 s; it hung for more than 15 minutes before.
+  - **Static data that grows** under dynamic control made a new residual word at every call,
+    so the first pass never ended. More than 256 residual words are now refused.
+
+**Limits and failure modes** (of the version above):
+
+- **Specialization points are given by hand.** A missing one is refused (more than 200
+  nested unfoldings under dynamic control), not inferred.
+- **More than 2000 nested unfoldings** are refused (static recursion that does not end).
+- **No fixpoint after 30 passes** is refused.
+- **More than 256 residual words** are refused.
+- **Exit status.** The exit status is 0 whatever happens (L0 has no way to set it); a
+  refusal or a checker error is a `//` line on stdout.
+- **`RUN` is optional.** Without it there is no static input.
+- **Two arms reading different amounts of static input are not checked for.** The Gnome
+  found they cannot arise: a dynamic flag exists only once the static input is used up.
+- **Residual code doubles with each dynamic IF that follows another in one word,** as in
+  `mix.py`. The Golem measured 102 KB of residual for 12 such IFs in a row; nothing caps it.
+- **`mix.py`'s cheaper placement of operands is not ported.** The Gnome found residuals
+  costlier than the direct compile: the Witchhunter's `four.fs`, 460 interactions against
+  305, and gnome-h2, 170,800 against 165,172 on one input. The cases of `run-l0.sh` are all
+  cheaper.
+- **Copying.** Every memo lookup copies the whole memo table, and every residual word copies
+  the static input once per pass.
+
+Not yet: self-application, which is step 3.

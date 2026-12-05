@@ -56,6 +56,7 @@
 : X16 ( R v -- R old ) SWAP UNPAIR ROT X15 -ROT PAIR SWAP ;
 : X17 ( R v -- R old ) SWAP UNPAIR ROT X16 -ROT PAIR SWAP ;
 : X18 ( R v -- R old ) SWAP UNPAIR ROT X17 -ROT PAIR SWAP ;
+: X19 ( R v -- R old ) SWAP UNPAIR ROT X18 -ROT PAIR SWAP ;
 : G0 ( R -- R v ) UNPAIR OVER -ROT PAIR SWAP ;
 : G1 ( R -- R v ) UNPAIR G0 -ROT PAIR SWAP ;
 : G2 ( R -- R v ) UNPAIR G1 -ROT PAIR SWAP ;
@@ -75,6 +76,7 @@
 : G16 ( R -- R v ) UNPAIR G15 -ROT PAIR SWAP ;
 : G17 ( R -- R v ) UNPAIR G16 -ROT PAIR SWAP ;
 : G18 ( R -- R v ) UNPAIR G17 -ROT PAIR SWAP ;
+: G19 ( R -- R v ) UNPAIR G18 -ROT PAIR SWAP ;
 
 \ The state S, threaded through everything:
 \   0 ast (abstract stack, top first)  1 res (residual stack slots, top first)  2 code
@@ -83,17 +85,20 @@
 \   9 pending (values PLACE has still to place)  10 pos (static input read so far)
 \   11 wid (word whose body is being walked)  12 base (ast depth below that word's inputs)
 \   13 items (the rest of that body)  14 points  15 G  16 self (residual word being made)
-\   17 np (its parameter count)  18 scratch
+\   17 np (its parameter count)  18 scratch  19 dd (nested unfoldings made under dynamic control)
 \ The globals G: 0 memo  1 defs  2 changed  3 bottom  4 words (the subject's, a trie: TLOOK)
-\   5 nextid  6 points  7 input (all static input)
+\   5 nextid  6 points  7 input (all static input)  8 err: 0, or why mix refuses (.ERRMSG).
+\   A refusal is printed as a // error line instead of the residual, as tsk prints its errors.
 \ A memo entry is ( id . ( key . ( has-shape . shapes ) ) ); key = ( callee . ( pos . args ) )
 \ as a value; shapes, one skeleton per output, top first. A def is
 \ ( id . ( ( nparams . nouts ) . code ) ).
 
 : NEW-S ( -- S )
-  NIL NIL NIL NIL 0 0 0 0 0 NIL 0 0 0 NIL NIL 0 0 0 NIL 0
-  PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR ;
+  NIL NIL NIL NIL 0 0 0 0 0 NIL 0 0 0 NIL NIL 0 0 0 NIL 0 0
+  PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR ;
 \ Copy field k of S's G.
+: SET-ERR ( S e -- S ) SWAP 0 X15 ROT X8 DROP X15 DROP ;
+: SG8 ( S -- S v ) 0 X15 G8 ROT ROT X15 DROP SWAP ;
 : SG4 ( S -- S v ) 0 X15 G4 ROT ROT X15 DROP SWAP ;
 : SG6 ( S -- S v ) 0 X15 G6 ROT ROT X15 DROP SWAP ;
 : SG7 ( S -- S v ) 0 X15 G7 ROT ROT X15 DROP SWAP ;
@@ -178,9 +183,15 @@
 : DYN- ( S -- S ) 0 X5 1 - X5 DROP ;
 : FRESH ( S -- S n ) 0 X6 DUP 1 + ROT SWAP X6 DROP SWAP ;
 : NEWSLOT ( S -- S v ) FRESH DUP ROT SWAP PUSHRES SWAP MK-D ;
-\ More than 2000 nested unfoldings: the path is made dead (mix will report no fixpoint).
-: DEPTH+ ( S -- S ) 0 X7 1 + X7 DROP G7 2000 SWAP < IF DEAD! THEN ;
-: DEPTH- ( S -- S ) 0 X7 1 - X7 DROP ;
+\ More than 2000 nested unfoldings: the path is made dead and mix refuses (err 1). More than
+\ 200 of them made under dynamic control (err 5) usually means a recursive word reached
+\ inside a residual IF is not a specialization point; each such unfolding keeps values on
+\ the stack, and each step scans them, so the time to reach a depth grows faster than its
+\ square (FIB with its point missing took 14 minutes to reach 400).
+: DD+ ( S -- S ) G5 IF 0 X19 1 + X19 DROP G19 200 SWAP < IF DEAD! 5 SET-ERR THEN THEN ;
+: DD- ( S -- S ) G5 IF 0 X19 1 - X19 DROP THEN ;
+: DEPTH+ ( S -- S ) 0 X7 1 + X7 DROP G7 2000 SWAP < IF DEAD! 1 SET-ERR THEN DD+ ;
+: DEPTH- ( S -- S ) 0 X7 1 - X7 DROP DD- ;
 : K+ ( S -- S ) 0 X8 1 + X8 DROP ;
 : K- ( S -- S ) 0 X8 1 - X8 DROP ;
 : PEND-PUSH ( S v -- S ) SWAP 0 X9 ROT SWAP CONS X9 DROP ;
@@ -209,6 +220,13 @@
   NIL? IF DROP 0 0
   ELSE UNCONS -ROT OVER COUNT NIP 0= IF NIP 0 1 ELSE SWAP FIRST-DEAD SWAP 1 + SWAP THEN THEN ;
 : GC ( S -- S ) LIVE SWAP G1 ROT SWAP FIRST-DEAD IF ROT SWAP ROLL 7 PRIM+ RES-DROP NIP GC ELSE DROP DROP THEN ;
+: DROP-SLOT? ( S s -- S )
+  SWAP LIVE ROT SWAP COUNT 0= IF SWAP G1 ROT SWAP DEPTH-OF NIP ROLL 7 PRIM+ RES-DROP ELSE DROP THEN ;
+\ After DROP: only the dropped value's slots can have become dead. (An operation frees none:
+\ PLACE moves a slot only if nothing else wants it, and the operation consumes it. So the
+\ full GC, which costs the residual stack's size times the live slots', runs only at forks
+\ and at the end of a body.)
+: GC-L ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT DROP-SLOT? SWAP GC-L THEN ;
 : CONSUME ( S n -- S ) DUP 0= IF DROP ELSE 1 - SWAP RES-DROP SWAP CONSUME THEN ;
 
 \ PLACE: put values on top of the residual stack, the first deepest; returns how many slots.
@@ -229,7 +247,7 @@ DEFER PL-ONE ( S v -- S )
 \ A residual operation: place the operands, write the token, push nout new dynamic results.
 : OUTS ( S n -- S ) DUP 0= IF DROP ELSE 1 - SWAP NEWSLOT APUSH SWAP OUTS THEN ;
 : RESID ( S vals tn -- S )
-  -ROT PLACE ROT UNPAIR ROT PAIR -ROT CODE+ SWAP UNPAIR ROT SWAP CONSUME SWAP OUTS GC ;
+  -ROT PLACE ROT UNPAIR ROT PAIR -ROT CODE+ SWAP UNPAIR ROT SWAP CONSUME SWAP OUTS ;
 
 \ ---- Primitives ----
 
@@ -260,7 +278,7 @@ DEFER PL-ONE ( S v -- S )
 : AST ( S -- S l ) 0 X0 ;
 : AST! ( S l -- S ) X0 DROP ;
 : M-PRIM ( S k -- S )
-  DUP 6 = IF DROP AST L-DUP AST! ELSE DUP 7 = IF DROP AST L-DROP AST! GC
+  DUP 6 = IF DROP AST L-DUP AST! ELSE DUP 7 = IF DROP APOP NIL SWAP VLEAVES GC-L
   ELSE DUP 8 = IF DROP AST L-SWAP AST! ELSE DUP 9 = IF DROP AST L-OVER AST!
   ELSE DUP 10 = IF DROP AST L-ROT AST! ELSE DUP 17 < IF M-BIN
   ELSE DUP 17 = IF DROP AST L-PAIR AST! ELSE DUP 18 = IF DROP M-UNPAIR
@@ -329,15 +347,21 @@ DEFER LIFT1 ( acc v sk -- acc )
   NIL X2 ROT PAIR ROT UNPAIR 3 0 PAIR SWAP CONS ROT UNPAIR -ROT SWAP APPEND
   4 0 PAIR SWAP CONS APPEND 5 0 PAIR SWAP CONS ROT SWAP X2 DROP
   SWAP UNPAIR ROT ROT X1 DROP NIL X18 X0 DROP SWAP REV INST-ALL DYN- ;
+\ After a refusal, both arms are dead, so the refusal unwinds at once (else each level above
+\ would adopt its live arm and go on).
 : JOIN ( Sb Sa fk -- S )
-  -ROT G4 2 * ROT G4 ROT +
+  -ROT SG8 IF DEAD! SWAP DEAD! SWAP THEN G4 2 * ROT G4 ROT +
   DUP 3 = IF DROP DROP NIP DYN-
   ELSE DUP 2 = IF DROP SWAP 0 X15 NIP X15 DROP ADOPT BOTTOM!
   ELSE 1 = IF DROP ADOPT BOTTOM! ELSE MERGE THEN THEN THEN ;
 
 DEFER SEQ ( S -- S )
+\ Once mix has refused (an err in G), the second arm is not explored: it is marked dead, and
+\ the refusal ends the pass. (Without this, a missing specialization point in a doubly
+\ recursive word explored an exponential tree before stopping.)
+: ARM2 ( S -- S ) SG8 IF DEAD! ELSE SEQ THEN ;
 : DYN-IF ( S v te -- S )
-  FORK SWAP SEQ 0 X15 ROT UNPAIR -ROT SWAP X15 DROP SEQ 0 X15 ROT PAIR ROT SWAP UNPAIR SWAP
+  FORK SWAP SEQ 0 X15 ROT UNPAIR -ROT SWAP X15 DROP ARM2 0 X15 ROT PAIR ROT SWAP UNPAIR SWAP
   ROT SWAP X15 DROP SWAP JOIN ;
 : M-IF ( S te -- S )
   SWAP APOP TAG 2 < IF VAL ROT SWAP IF UNPAIR DROP ELSE UNPAIR NIP THEN PREPEND
@@ -345,8 +369,9 @@ DEFER SEQ ( S -- S )
 
 \ ---- Calls ----
 
-\ The subject's words, indexed: a binary trie on the word id, 10 levels (ids below 1024),
-\ bit 0 first, whose leaves are ( body . ins ). A lookup copies one leaf and rebuilds one path,
+\ The subject's words, indexed: ( d . t ), t a binary trie on the word id, d levels (just
+\ enough for the largest id), bit 0 first, whose leaves are ( 1 . ( body . ins ) ), or 0 for
+\ an id with no definition (a DEFER never defined: a call to it is refused, err 2). A lookup copies one leaf and rebuilds one path,
 \ where a walk of tsk's definitions list cost hundreds of interactions per word defined.
 : TLOOK ( t id d -- t x )
   DUP 0= IF DROP DROP DUP
@@ -359,10 +384,15 @@ DEFER SEQ ( S -- S )
 : BUILD ( l d -- t )
   DUP 0= IF DROP NIL? IF DROP 0 ELSE UNCONS DROP UNPAIR NIP THEN
   ELSE 1 - SWAP SPLIT2 ROT DUP ROT SWAP BUILD -ROT BUILD SWAP PAIR THEN ;
-: ENT>X ( e -- p ) DUP ID-OF SWAP DUP BODY-OF SWAP INS-OF PAIR PAIR ;
+: ENT>X ( e -- p ) DUP ID-OF SWAP DUP BODY-OF SWAP INS-OF PAIR 1 SWAP PAIR PAIR ;
 : ENTS>X ( l -- l ) NIL? IF ELSE UNCONS SWAP ENT>X SWAP ENTS>X CONS THEN ;
-: DEFS>TRIE ( defs -- t ) ENTS>X 10 BUILD ;
-: GET-BI ( G id -- G body ins ) SWAP 0 X4 ROT 10 TLOOK ROT ROT X4 DROP SWAP UNPAIR ;
+: MAXID ( l -- l m ) NIL? IF 0 ELSE UNCONS MAXID ROT G0 ROT MAX -ROT SWAP CONS SWAP THEN ;
+: BITS ( m -- d ) DUP 0= IF DROP 0 ELSE 2 /MOD NIP BITS 1 + THEN ;
+: DEFS>TRIE ( defs -- w ) ENTS>X MAXID BITS DUP ROT SWAP BUILD PAIR ;
+: TL ( w id -- w x ) SWAP UNPAIR ROT PAIR OVER SWAP UNPAIR ROT TLOOK ROT ROT PAIR SWAP ;
+: GET-BI ( G id -- G body ins )
+  SWAP 0 X4 ROT TL ROT ROT X4 DROP SWAP UNPAIR SWAP
+  IF UNPAIR ELSE DROP 2 X8 DROP NIL 0 THEN ;
 : SGET-BI ( S id -- S body ins ) SWAP 0 X15 ROT GET-BI PAIR SWAP ROT SWAP X15 DROP SWAP UNPAIR ;
 \ Enter a callee's body (X = ( ( body . ins ) . id )); the frame saved is ( wid . ( base . items ) ).
 : ENTER ( S X -- S FR )
@@ -378,9 +408,12 @@ DEFER SEQ ( S -- S )
     IF ROT DROP 1 ELSE DROP SWAP MLOOK THEN
   THEN ;
 : MEMO-LOOK ( G key -- G key id f ) SWAP 0 X0 DUP ROT SWAP X0 DROP -ROT MLOOK ;
+\ More than 256 residual words: static data that grows under dynamic control (each call a new
+\ key), which mix does not generalize. Refused (err 3).
 : MEMO-ADD ( G key -- G id )
   SWAP 0 X5 DUP 1 + ROT SWAP X5 DROP -ROT SWAP 0 NIL PAIR PAIR OVER SWAP PAIR
-  ROT 0 X0 ROT SWAP CONS X0 DROP SWAP ;
+  ROT 0 X0 ROT SWAP CONS X0 DROP SWAP
+  OVER G5 NIP 256 SWAP < IF SWAP 3 X8 DROP SWAP THEN ;
 : E-ID? ( id e -- id e f ) G0 ROT DUP ROT = ROT SWAP ;
 : MSH ( id l -- f sh )
   UNCONS SWAP ROT SWAP E-ID? IF NIP NIP UNPAIR NIP UNPAIR NIP UNPAIR ELSE DROP SWAP MSH THEN ;
@@ -406,7 +439,7 @@ DEFER SEQ ( S -- S )
   MK-S SWAP G10 MK-S SWAP G9 GSKEL-ALL KEYLIST ROT SWAP MK-P ROT SWAP MK-P ;
 : CALL-EMIT ( S mid sh -- S )
   PAIR SWAP 0 X9 DUP GSKEL-ALL LIFT PLACE ROT UNPAIR SWAP 2 SWAP PAIR PAIR -ROT CONSUME
-  SWAP UNPAIR ROT SWAP CODE+ SWAP REV INST-ALL GC ;
+  SWAP UNPAIR ROT SWAP CODE+ SWAP REV INST-ALL ;
 : MEMO-CALL ( S id -- S )
   DUP ROT SWAP SGET-BI NIP APOPN X9 DROP SWAP KEY-OF SMEMO-FIND SMEMO-SHAPE
   SWAP IF CALL-EMIT ELSE DROP DROP DEAD! THEN ;
@@ -448,10 +481,15 @@ DEFER SEQ ( S -- S )
   SWAP AOUTS ROT LIFT NIL SWAP SETTLE MKDEF ;
 : END-SPEC ( S -- G ) G4 IF 0 X15 NIP 1 X3 DROP ELSE LIVE-END THEN ;
 : PASS-LOOP ( G id -- G )
-  OVER G5 NIP OVER SWAP < IF DUP ROT SWAP S-FROM SEQ END-SPEC SWAP 1 + PASS-LOOP ELSE DROP THEN ;
+  OVER G8 NIP IF DROP
+  ELSE OVER G5 NIP OVER SWAP < IF DUP ROT SWAP S-FROM SEQ END-SPEC SWAP 1 + PASS-LOOP ELSE DROP THEN
+  THEN ;
+\ Passes until nothing changes; a refusal stops them, and so does the 30th pass (err 4).
 : DRIVE ( G n -- G )
   SWAP 0 X2 DROP 0 X3 DROP NIL X1 DROP 0 PASS-LOOP
-  G2 SWAP G3 ROT + IF SWAP 1 - DUP IF DRIVE ELSE DROP ." \ mix: no fixpoint" NL THEN ELSE NIP THEN ;
+  G8 IF NIP
+  ELSE G2 SWAP G3 ROT + IF SWAP 1 - DUP IF DRIVE ELSE DROP 4 X8 DROP THEN ELSE NIP THEN
+  THEN ;
 
 \ ---- Printing the residual program ----
 
@@ -476,7 +514,14 @@ DEFER SEQ ( S -- S )
 : .DEF ( def -- ) ." : " UNPAIR SWAP .NAME SP UNPAIR SWAP UNPAIR .EFF SP REV .CODE 59 EMIT NL ;
 : .DEFERS ( l -- ) NIL? IF DROP ELSE UNCONS SWAP .DEFER .DEFERS THEN ;
 : .DEFS ( l -- ) NIL? IF DROP ELSE UNCONS SWAP .DEF .DEFS THEN ;
-: PRINT ( G -- ) G1 NIP DUP .DEFERS .DEFS ;
+: .ERRMSG ( e -- )
+  DUP 1 = IF DROP ." more than 2000 nested unfoldings (static recursion that does not end?)"
+  ELSE DUP 2 = IF DROP ." a call to a word that is declared but never defined"
+  ELSE DUP 3 = IF DROP ." more than 256 residual words (static data that grows under dynamic control?)"
+  ELSE 4 = IF ." no fixpoint after 30 passes"
+  ELSE ." more than 200 nested unfoldings under dynamic control (a recursive word missing from the specialization points?)"
+  THEN THEN THEN THEN ;
+: PRINT ( G -- ) G8 DUP IF ." // error: mix: " .ERRMSG NL DROP ELSE DROP G1 NIP DUP .DEFERS .DEFS THEN ;
 
 \ ---- Main ----
 
@@ -484,17 +529,34 @@ DEFER SEQ ( S -- S )
 : MAIN? ( A -- A f ) TL1@ S-MAIN SWAP FIND NIP ;
 : NOMAIN ( mode defs A -- mode defs A ) MAIN? IF ELSE ." // error: no MAIN" NL ROT 2 + -ROT THEN ;
 
-: RD-POINTS ( acc -- acc ) NEXT S-SEMI TOK= IF DROP ELSE NEXT PAIR SWAP CONS RD-POINTS THEN ;
+\ The points, pairs of names up to ; (f = 0 if the input ends first or a pair is cut short).
+: RD-POINTS ( acc -- acc f )
+  NEXT NIL? IF DROP 0
+  ELSE S-SEMI TOK= IF DROP 1
+    ELSE NEXT NIL? IF DROP DROP 0 ELSE S-SEMI TOK= IF DROP DROP 0
+      ELSE PAIR SWAP CONS RD-POINTS THEN THEN
+    THEN
+  THEN ;
+: FOUND? ( d tok -- d f ) OVER FIND NIP ;
+\ Are both names of every point defined?
+: CHECK-PTS ( d l -- d f )
+  NIL? IF DROP 1
+  ELSE UNCONS -ROT UNPAIR SWAP ROT SWAP FOUND? ROT SWAP -ROT FOUND? ROT * ROT SWAP
+    IF CHECK-PTS ELSE DROP 0 THEN
+  THEN ;
 : ID-BY-NAME ( d tok -- d id ) OVER FIND DROP ID-OF ;
 : RES1 ( d p -- d ip ) UNPAIR -ROT ID-BY-NAME ROT ROT SWAP ID-BY-NAME ROT SWAP PAIR ;
 : RESOLVE ( d l -- d l ) NIL? IF ELSE UNCONS -ROT RES1 ROT ROT SWAP RESOLVE ROT SWAP CONS THEN ;
 : READ-ALL ( acc -- l ) KEY EOF? IF DROP REV ELSE SWAP CONS READ-ALL THEN ;
 : ROOTMEMO ( mid -- memo ) MK-S 0 MK-S 0 MK-S MK-P MK-P 0 NIL PAIR PAIR 0 SWAP PAIR S1 ;
 : MK-G ( defs ids mid inp -- G )
-  0 PAIR ROT SWAP PAIR 1 SWAP PAIR ROT SWAP PAIR 0 SWAP PAIR 0 SWAP PAIR NIL SWAP PAIR
+  0 0 PAIR PAIR ROT SWAP PAIR 1 SWAP PAIR ROT SWAP PAIR 0 SWAP PAIR 0 SWAP PAIR NIL SWAP PAIR
   SWAP ROOTMEMO SWAP PAIR ;
 : MIX-GO ( pts defs A -- )
-  SWAP DEFS>TRIE SWAP UNPAIR NIP ROT RESOLVE SWAP S-MAIN ID-BY-NAME NIP NIL READ-ALL MK-G 30 DRIVE PRINT ;
+  SWAP DEFS>TRIE SWAP UNPAIR NIP ROT DUP ROT SWAP CHECK-PTS
+  IF SWAP RESOLVE SWAP S-MAIN ID-BY-NAME NIP NIL READ-ALL MK-G 30 DRIVE PRINT
+  ELSE ." // error: mix: a specialization point names an unknown word" NL DROP DROP DROP THEN ;
 : MAIN ( -- )
-  NIL RD-POINTS 0 NIL 0 0 NIL PAIR PTOP NIP NOMAIN
-  ROT 2 /MOD IF DROP DROP DROP DROP ELSE DROP MIX-GO THEN ;
+  NIL RD-POINTS
+  IF 0 NIL 0 0 NIL PAIR PTOP NIP NOMAIN ROT 2 /MOD IF DROP DROP DROP DROP ELSE DROP MIX-GO THEN
+  ELSE DROP ." // error: mix: the specialization points must be pairs of names, ending with ;" NL THEN ;

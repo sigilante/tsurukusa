@@ -272,3 +272,9 @@ Status, 2026-12-05 (rung 3, step 2, continued): `mix.fs` applied to `tsk.fs` and
 source returns FIB (350,369 interactions against 350,385 compiled directly). This is the
 first projection on the rung-1 interpreter, by a specializer written in L0. The run cost 6.6
 billion interactions, mostly in simulating `tsk`'s parser.
+Status, 2026-12-05 (rung 3, step 2 reviewed): the Angel, the Gnome and the Golem reviewed
+`mix.fs`. They found no wrong residual among about 40 programs, but several ways it failed
+open (aliased word ids past 1024, misspelled points, undefined words, limits that gave a
+partial residual, hangs on a missing point). Each is now refused with a `// error: mix:`
+line. All 15 checks (7 toy, 8 through `tsk.fs`) pass in 11.6 minutes
+(`spike/rung3/results-step2.log`). Next: step 3, self-application on the toy.
