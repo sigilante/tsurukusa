@@ -449,3 +449,79 @@ from the two fixes): `MIX_GEN_STRUCT=n`, `MIX_JOIN_THEN=1`, `MIX_STATIC_EOF=1`, 
 unfolding stack each minute. `diag/` holds the tools used: `check.py` (the slot
 invariant), `keys.py` (decodes the trace's keys, field by field of `mix.fs`'s state
 record), `why.py` (the stack at each restart) and `prof.py`.
+
+## Step 3b (2026-12-06): the second projection, for programs of a known length
+
+`mix.py(mix.fs, micro2.fs)`, with the program's letters dynamic and its length known, gives
+a compiler: an L0 program that reads a program's letters and prints, byte for byte, the
+residual `mix.fs` prints for it. `run-step3b.sh L` makes the compiler for programs of `L`
+letters and checks it on every program of `L` letters over `i d s x`:
+
+| L | compiler made in | compiler size | programs | output same as `mix.fs`'s | compiled runs right (n = 0, 3, 12) | interactions, compiler / `mix.fs` |
+|---|---|---|---|---|---|---|
+| 1 | 5 s | 126 KB | 4 | 4 | 4 | 32,925 / 5,567,089 |
+| 2 | 7 s | 219 KB | 16 | 16 | 16 | 189,891 / 24,495,728 |
+| 3 | 9 s | 444 KB | 64 | 64 | 64 | 1,087,273 / 107,024,720 |
+| 4 | 12 s | 777 KB | 256 | 256 | 256 | 6,019,507 / 464,795,392 |
+
+The outer `mix` makes 4 memo keys and no generalizations. The compiler dispatches on each
+letter (`DUP 105 = IF ...`) and emits the residual's text; it does the work of `mix.fs` in
+about one hundredth of the interactions.
+
+**What made it work.** Each step below removed one way the outer `mix` lost what the inner
+one knows; each was found by the stack and the keys at the point of failure (`diag/`):
+
+1. **The program's length, and its letters' range** (`mix.py`: `MIX_DYN_LEN=L`,
+   `MIX_DYN_CHARS=97,122`, `MIX_DYN_TAIL=';'`). `mix.fs` reads its whole input into a list
+   before it starts; with the length unknown that list is unknown too, and every `EOF?`
+   test on it dynamic. With the length known, and each letter known not to be EOF or `;`,
+   the list's shape is static and only the letters are dynamic. The compiler is then one
+   for programs of `L` letters. (Without the range, `micro2.fs`'s `59 =` test on a letter
+   is dynamic, and the parse loop of the subject unfolds without bound.)
+2. **A static `IF` walks its arm** (`mix.fs`: `M-IF` calls `WALK`, not `PREPEND`). `mix.fs`
+   took a static `IF` by prepending the chosen arm to the items still to walk. When the
+   test is on a letter, the outer `mix` explores both arms, and at its join the two states
+   held different items: the inner `mix`'s place in the program became dynamic, and with
+   it everything after. Walking the arm with a nested `SEQ` and then restoring the items
+   brings both arms to the join at the same place.
+3. **Canonical slot names** (`mix.fs`: `WALK` ends with `RENUM`). `mix.fs` names residual
+   slots from a counter, so an arm that emits `1 +` and one that emits `2 *` leave the same
+   stack layout under different names, and the join made them dynamic; looking a slot up
+   by name was then a dynamic search. The slots an arm made are now renamed from the
+   counter's value at its start, bottom up, and the counter set after them. Older slots keep
+   their names, so the joins of `mix.fs`'s own dynamic `IF`s are unaffected.
+4. **Sharing at joins** (`mix.py`: `MIX_JOIN_SHARE=1`). `mix.py`'s join made each differing
+   position a new dynamic value, so a slot number kept both on the inner stack and in the
+   inner list of slots became two unrelated values. Positions holding the same pair of
+   values in the two arms now become one value (anti-unification), and a value compared
+   with itself (`=`, `<`, `-` of one slot) is decided.
+5. **Printing without reversing** (`mix.fs`: `.RCODE`). The residual code, a list whose
+   length the program decides, was reversed into an accumulator before printing: a loop
+   over growing static data. It is now printed by recursion, oldest first, which the outer
+   `mix` folds as an exact repeat.
+6. **`n` dynamic on every path** (`micro2.fs`). In `micro.fs`, `READ` finding no digit
+   leaves a static 0; in that branch, `OP` applied to an unknown letter gives a number known
+   to the inner `mix` but not to the outer one, and printing it (`.`, a loop on its digits)
+   does not terminate. `micro2.fs` reads n's first digit with `KEY`. This one changes the
+   subject, not `mix`.
+
+Changes 2, 3 and 5 are in `mix.fs`; on the step-2 checks (`run-l0.sh`, with `TSK=1`) its
+residuals are unchanged (15 ok, every residual column identical) and it costs 0.5 to 3.1%
+more interactions. Changes 1 and 4 are opt-in modes of `mix.py`; with them off, the rung-2
+sweep is unchanged (176 ok, the same log).
+
+**Tried and dropped** (not kept as modes):
+folding only under homeomorphic embedding instead of shape equality (the inner `mix`'s
+place was already dynamic: the join, not the whistle, lost it); never generalizing a
+number computed under dynamic control (nothing folded: the inner `mix`'s recursion on the
+program is a compile-time loop the outer must fold); generalizing all but named fields of
+`mix.fs`'s state (same cause as the first); `MIX_GEN_STRUCT` on the printing loop (it also
+fired on the inner `mix`'s own list reversal, which shares the word).
+
+**What it does not show.** The compiler is for one length at a time; a program of unknown
+length is still out of reach, since `mix.fs` reads its input into a list first, and the
+list's length is then the program's. `micro2.fs` is small and has no loops in the
+subject's program. Changes 1 and 4 tell the outer `mix` facts it could not find itself (the
+length, the letters' range); 4 is general, 1 is a stand-in for what an offline outer would
+know from a binding-time analysis of `mix.fs`. `toyr.fs` (the toy interpreter) is untried
+with these changes.

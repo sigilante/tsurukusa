@@ -289,3 +289,13 @@ The attempt found two `mix.py` bugs, a generalized memo key reused under static 
 (`ROT DUP =`, on master too; branch `fix-place`), and made `mix.py` several times faster.
 Next: an inner `mix` that follows annotations, so that its decisions come from the
 subject's text, which the outer `mix` knows (`spike/rung3/README.md`, step 3).
+
+Status, 2026-12-06 (rung 3, step 3b): the second projection works on a small subject, for
+programs of a known length. `mix.py(mix.fs, micro2.fs)` with the program's letters dynamic
+gives an L0 compiler whose output is byte for byte `mix.fs`'s, on all 340 programs of 1 to
+4 letters over `i d s x`, in about a hundredth of `mix.fs`'s interactions; the compiled
+programs agree with `micro2.fs`. It took three changes to `mix.fs` (a static IF walks its
+arm, canonical slot names, printing without reversing: residuals unchanged on step 2's
+checks) and two opt-in modes of `mix.py` (the program's length and letter range; sharing at
+joins). Open: programs of unknown length; `toyr.fs`; whether the length mode can be
+replaced by what an offline outer would know (`spike/rung3/README.md`, step 3b).

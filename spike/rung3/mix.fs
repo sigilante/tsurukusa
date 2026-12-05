@@ -197,7 +197,6 @@
 : PEND-PUSH ( S v -- S ) SWAP 0 X9 ROT SWAP CONS X9 DROP ;
 : PEND-POP ( S -- S v ) 0 X9 UNCONS ROT SWAP X9 DROP SWAP ;
 : POS+ ( S -- S ) 0 X10 1 + X10 DROP ;
-: PREPEND ( S l -- S ) SWAP 0 X13 ROT SWAP APPEND X13 DROP ;
 \ The slots that are wanted: the leaves of the ast and of the values still to place.
 : LIVE ( S -- S l ) G0 NIL SWAP VLEAVES* SWAP G9 ROT SWAP VLEAVES* ;
 
@@ -363,8 +362,37 @@ DEFER SEQ ( S -- S )
 : DYN-IF ( S v te -- S )
   FORK SWAP SEQ 0 X15 ROT UNPAIR -ROT SWAP X15 DROP ARM2 0 X15 ROT PAIR ROT SWAP UNPAIR SWAP
   ROT SWAP X15 DROP SWAP JOIN ;
+\ A static IF walks the chosen arm with a nested SEQ, then restores the items after it (not
+\ prepending the arm to them), so that a mix specializing this one, to which the test is
+\ dynamic, joins the two arms' states at the same place (rung 3, step 3b).
+\ Canonical names for the slots an arm made: in an arm walked under a test the outer mix
+\ cannot decide, the live slots numbered f0 and up (f0: the counter when the arm began) are
+\ renamed f0, f0+1, ... from the bottom, and the counter set after them. Older slots keep
+\ their names. Two arms that leave the same layout then agree on every name.
+: MS1 ( s l -- s' )
+  NIL? IF DROP ELSE UNCONS -ROT UNPAIR -ROT OVER = IF DROP NIP ELSE NIP SWAP MS1 THEN THEN ;
+: MAP-SLOT ( m s -- m s' ) OVER MS1 ;
+: MAP-VAL ( m v -- m v' )
+  TAG DUP 3 = IF DROP VAL MAP-SLOT MK-D
+  ELSE 2 = IF VAL UNPAIR -ROT MAP-VAL ROT ROT SWAP MAP-VAL ROT SWAP PAIR 2 SWAP PAIR
+  THEN THEN ;
+: MAP-VL ( m l -- m l' )
+  NIL? IF ELSE UNCONS -ROT MAP-VAL SWAP ROT MAP-VL ROT SWAP CONS THEN ;
+: MAP-SL ( m l -- m l' )
+  NIL? IF ELSE UNCONS -ROT MAP-SLOT SWAP ROT MAP-SL ROT SWAP CONS THEN ;
+: MKMAP ( fn l -- fn m )
+  NIL? IF ELSE UNCONS -ROT OVER UNPAIR DROP OVER SWAP <
+    IF DROP SWAP MKMAP
+    ELSE OVER UNPAIR NIP PAIR SWAP UNPAIR 1 + PAIR ROT MKMAP ROT SWAP CONS THEN
+  THEN ;
+: RENUM ( S f0 -- S )
+  DUP PAIR SWAP G1 REV ROT SWAP MKMAP SWAP UNPAIR NIP ROT SWAP X6 DROP SWAP
+  SWAP NIL X1 ROT SWAP MAP-SL ROT SWAP X1 DROP
+  NIL X0 ROT SWAP MAP-VL ROT SWAP X0 DROP
+  NIL X9 ROT SWAP MAP-VL ROT SWAP X9 DROP NIP ;
+: WALK ( S arm -- S ) SWAP G6 ROT ROT SWAP X13 SWAP SEQ SWAP X13 DROP SWAP RENUM ;
 : M-IF ( S te -- S )
-  SWAP APOP TAG 2 < IF VAL ROT SWAP IF UNPAIR DROP ELSE UNPAIR NIP THEN PREPEND
+  SWAP APOP TAG 2 < IF VAL ROT SWAP IF UNPAIR DROP ELSE UNPAIR NIP THEN WALK
   ELSE ROT DYN-IF THEN ;
 
 \ ---- Calls ----
@@ -509,9 +537,11 @@ DEFER SEQ ( S -- S )
   ELSE DUP 3 = IF DROP DROP S-IF .STR ELSE DUP 4 = IF DROP DROP S-ELSE .STR
   ELSE 5 = IF DROP S-THEN .STR ELSE 46 EMIT 34 EMIT SP .STR 34 EMIT
   THEN THEN THEN THEN THEN THEN ;
-: .CODE ( l -- ) NIL? IF DROP ELSE UNCONS SWAP .TOK SP .CODE THEN ;
 : .DEFER ( def -- ) ." DEFER " UNPAIR SWAP .NAME SP UNPAIR DROP UNPAIR .EFF NL ;
-: .DEF ( def -- ) ." : " UNPAIR SWAP .NAME SP UNPAIR SWAP UNPAIR .EFF SP REV .CODE 59 EMIT NL ;
+\ The code, kept newest first, printed oldest first without reversing it (a list of unknown
+\ length, to a mix specializing this one, is then walked once, not reversed into a growing one).
+: .RCODE ( l -- ) NIL? IF DROP ELSE UNCONS .RCODE .TOK SP THEN ;
+: .DEF ( def -- ) ." : " UNPAIR SWAP .NAME SP UNPAIR SWAP UNPAIR .EFF SP .RCODE 59 EMIT NL ;
 : .DEFERS ( l -- ) NIL? IF DROP ELSE UNCONS SWAP .DEFER .DEFERS THEN ;
 : .DEFS ( l -- ) NIL? IF DROP ELSE UNCONS SWAP .DEF .DEFS THEN ;
 : .ERRMSG ( e -- )

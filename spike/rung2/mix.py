@@ -84,6 +84,18 @@ GEN_STRUCT = 0 if not _gs else 200 if _gs == '1' else int(_gs)
 JOIN_THEN = bool(__import__('os').environ.get('MIX_JOIN_THEN'))
 # MIX_STATIC_EOF=1: the static input is the whole input; KEY past its end is EOF, statically.
 STATIC_EOF = bool(__import__('os').environ.get('MIX_STATIC_EOF'))
+# MIX_DYN_LEN=L (rung 3): the dynamic input is exactly L characters, then MIX_DYN_TAIL
+# (static), then EOF (static). KEY within the L is residual, and its value is known to be a
+# character in MIX_DYN_CHARS=lo,hi (default 0,255): = and < against a static number outside
+# that range decide statically. For the second projection, with the program's length known.
+_dl = __import__('os').environ.get('MIX_DYN_LEN')
+DYN_LEN = int(_dl) if _dl else None
+DYN_LO, DYN_HI = map(int, __import__('os').environ.get('MIX_DYN_CHARS', '0,255').split(','))
+DYN_TAIL = __import__('os').environ.get('MIX_DYN_TAIL', '')
+# MIX_JOIN_SHARE=1 (rung 3): at a join, positions that hold the same pair of values (this
+# in one arm, that in the other) become one value, as in anti-unification: an inner mix's
+# slot number, kept both on its stack and in its list of slots, stays one number.
+JOIN_SHARE = bool(__import__('os').environ.get('MIX_JOIN_SHARE'))
 TRACE = bool(__import__('os').environ.get('MIX_TRACE'))   # progress lines on stderr
 T0 = __import__('time').time()
 
@@ -548,6 +560,7 @@ class Mix:
         self.names = {}        # key -> residual word name
         self.defs = {}         # name -> (ins, outs, code)
         self.fresh = itertools.count()
+        self.chars = set()
         self.unfolding = []
         self.unf_by = {}       # (name, inp) -> its entries of unfolding, in order (for call)
         self.saw_bottom = False
@@ -618,19 +631,25 @@ class Mix:
             assert len(st.res) == len(keep) + n, (st.res, keep, n)
         return n
 
-    def lift_reqs(self, outs, shape):
-        reqs = []
+    def lift_reqs(self, outs, shape, other=None):
+        # other: the other arm's values; with JOIN_SHARE a pair of values seen before is
+        # not lifted again.
+        reqs, seen = [], set()
 
-        def go(v, sk):
+        def go(v, sk, w):
             if sk[0] in NUM:
                 return
             if sk[0] == 'P' and v[0] == 'P':
-                go(v[2], sk[2])
-                go(v[1], sk[1])
+                go(v[2], sk[2], w[2] if w is not None else None)
+                go(v[1], sk[1], w[1] if w is not None else None)
                 return
+            if w is not None:
+                if (v, w) in seen:
+                    return
+                seen.add((v, w))
             reqs.append(req_of(v))
-        for v, sk in zip(outs, shape):
-            go(v, sk)
+        for i, (v, sk) in enumerate(zip(outs, shape)):
+            go(v, sk, other[i] if other is not None else None)
         return reqs
 
     # -- a sequence of items: the rest of a word's body. base: the depth of ast below the
@@ -701,20 +720,30 @@ class Mix:
         shape = [join_skel(skel(x), skel(y)) for x, y in zip(oa, ob)]
         under = set(x for v in beneath for x in leaves(v, []))
         keep = [s for s in st.res if s in under]
-        for arm, outv in ((a, oa), (b, ob)):
-            self.settle(arm, keep, self.lift_reqs(outv, shape))
+        for arm, outv, oth in ((a, oa, ob), (b, ob, oa)):
+            self.settle(arm, keep, self.lift_reqs(outv, shape, oth if JOIN_SHARE else None))
         assert len(a.res) == len(b.res)
         jv = [next(self.fresh) for _ in range(len(a.res) - len(keep))]
         it = iter(jv)
 
-        def inst(sk):
+        def inst(sk, x, y):
             if sk[0] in NUM:
                 return sk
             if sk[0] == 'P':
-                r = inst(sk[2])
-                return ('P', inst(sk[1]), r)
-            return ('V', next(it))
-        outv = [inst(sk) for sk in shape]
+                r = inst(sk[2], x[2], y[2])
+                return ('P', inst(sk[1], x[1], y[1]), r)
+            if JOIN_SHARE:
+                if (x, y) in shared:
+                    return ('V', shared[(x, y)])
+                v = shared[(x, y)] = next(it)
+            else:
+                v = next(it)
+            # MIX_DYN_LEN: a character joined with a character is a character
+            if x[0] == 'V' and y[0] == 'V' and x[1] in self.chars and y[1] in self.chars:
+                self.chars.add(v)
+            return ('V', v)
+        shared = {}
+        outv = [inst(sk, x, y) for sk, x, y in zip(shape, oa, ob)]
         k = len(st.code)
         code = st.code + ['IF'] + a.code[k:] + ['ELSE'] + b.code[k:] + ['THEN']
         return State(list(beneath) + outv, keep + jv, code, a.inp)
@@ -745,7 +774,13 @@ class Mix:
         elif p in ('+', '-', '*', '=', '<', '/MOD'):
             y = a.pop()
             x = a.pop()
-            if x[0] in NUM and y[0] in NUM and not (p == '/MOD' and y[1] == 0):
+            if DYN_LEN is not None and p in ('=', '<') and self._char_cmp(x, y, p, a):
+                pass
+            elif JOIN_SHARE and x[0] == 'V' and x == y and p in ('=', '<', '-'):
+                # one slot against itself (MIX_JOIN_SHARE keeps slots shared)
+                a.append(('C' if self.dyn else 'S', {'=': 1, '<': 0, '-': 0}[p]))
+                st.gc()
+            elif x[0] in NUM and y[0] in NUM and not (p == '/MOD' and y[1] == 0):
                 u, v = x[1], y[1]
                 if p == '/MOD':
                     t = 'C' if self.dyn else 'S'
@@ -761,10 +796,30 @@ class Mix:
             if st.inp < len(self.input):
                 a.append(('S', ord(self.input[st.inp])))
                 st.inp += 1
-            elif STATIC_EOF:
+            elif DYN_LEN is not None and st.inp < len(self.input) + DYN_LEN:
+                st.inp += 1
+                self.residual(st, [], 'KEY', 1)
+                self.chars.add(st.ast[-1][1])
+            elif DYN_LEN is not None and st.inp < len(self.input) + DYN_LEN + len(DYN_TAIL):
+                a.append(('S', ord(DYN_TAIL[st.inp - len(self.input) - DYN_LEN])))
+                st.inp += 1
+            elif STATIC_EOF or DYN_LEN is not None:
                 a.append(('S', 4294967295))
             else:
                 self.residual(st, [], 'KEY', 1)
+
+    def _char_cmp(self, x, y, p, a):
+        # a character (DYN_LO..DYN_HI) against a static number outside that range: static
+        ch = self.chars
+        t = 'C' if self.dyn else 'S'
+        if x[0] == 'V' and x[1] in ch and y[0] in NUM and not DYN_LO <= y[1] <= DYN_HI:
+            r = 0 if p == '=' else int(DYN_HI < y[1])          # c = s ; c < s
+        elif y[0] == 'V' and y[1] in ch and x[0] in NUM and not DYN_LO <= x[1] <= DYN_HI:
+            r = 0 if p == '=' else int(x[1] < DYN_LO)          # s = c ; s < c
+        else:
+            return False
+        a.append((t, r))
+        return True
 
     def residual(self, st, operands, tok, nout):
         n = st.place([req_of(x) for x in operands], self.fresh)
