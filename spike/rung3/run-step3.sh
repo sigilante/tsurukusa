@@ -1,5 +1,7 @@
 #!/bin/sh
-# Rung 3, step 3: the second projection on micro.fs. Needs out/micro/comp.fs, the residual of
+# Rung 3, step 3: the second projection on micro.fs, with the program's length unknown. Not
+# reachable as of step 3b (README): mix.py does not produce comp.fs. For a known length, see
+# run-step3b.sh. Needs out/micro/comp.fs (defining MAIN-0), the residual of
 #   mix.py(mix.fs, "READ READ . . ;" micro.fs RUN)
 # with the program text dynamic (see README, step 3): a compiler for micro's language, written
 # in L0. For each program below it checks:

@@ -281,12 +281,12 @@ line. All 15 checks (7 toy, 8 through `tsk.fs`) pass in 11.6 minutes
 
 Status, 2026-12-06 (rung 3, step 3, first attempt): `mix.py(mix.fs, I)`, the online Python
 `mix` specializing the online L0 one, did not produce a compiler: on the toy interpreter it
-ran past an hour, and on `micro.fs`, a 15-line subject, it ran out of 4 GB. The inner `mix`
+was still going at 30 minutes, and on `micro.fs`, a 15-line subject, it ran out of 4 GB. The inner `mix`
 decides by tags, and the tags of values derived from the program text are lost at the outer
 `mix`'s joins; four generalization heuristics each moved the failure without removing it.
 The attempt found two `mix.py` bugs, a generalized memo key reused under static control
 (fixing it makes 44 rung-2 residuals cheaper, none costlier) and a placement miscompile
-(`ROT DUP =`, on master too; branch `fix-place`), and made `mix.py` several times faster.
+(`ROT DUP =`, on master too; branch `fix-place`), and made `mix.py` about nine times faster.
 Next: an inner `mix` that follows annotations, so that its decisions come from the
 subject's text, which the outer `mix` knows (`spike/rung3/README.md`, step 3).
 
@@ -296,6 +296,9 @@ gives an L0 compiler whose output is byte for byte `mix.fs`'s, on all 340 progra
 4 letters over `i d s x`, in about a hundredth of `mix.fs`'s interactions; the compiled
 programs agree with `micro2.fs`. It took three changes to `mix.fs` (a static IF walks its
 arm, canonical slot names, printing without reversing: residuals unchanged on step 2's
-checks) and two opt-in modes of `mix.py` (the program's length and letter range; sharing at
-joins). Open: programs of unknown length; `toyr.fs`; whether the length mode can be
-replaced by what an offline outer would know (`spike/rung3/README.md`, step 3b).
+checks, at 0.6 to 3.4% more interactions) and two opt-in modes of `mix.py` (the program's
+length and letter range: `MIX_DYN_LEN`, `MIX_DYN_CHARS`, `MIX_DYN_TAIL`; sharing at joins:
+`MIX_JOIN_SHARE`). The annotation-following inner `mix` planned above was not needed for
+this; it remains the plan for programs of unknown length. Open: unknown length; `toyr.fs`;
+whether the length mode can be replaced by what an offline outer would know
+(`spike/rung3/README.md`, step 3b).

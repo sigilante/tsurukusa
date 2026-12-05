@@ -362,13 +362,14 @@ DEFER SEQ ( S -- S )
 : DYN-IF ( S v te -- S )
   FORK SWAP SEQ 0 X15 ROT UNPAIR -ROT SWAP X15 DROP ARM2 0 X15 ROT PAIR ROT SWAP UNPAIR SWAP
   ROT SWAP X15 DROP SWAP JOIN ;
-\ A static IF walks the chosen arm with a nested SEQ, then restores the items after it (not
-\ prepending the arm to them), so that a mix specializing this one, to which the test is
-\ dynamic, joins the two arms' states at the same place (rung 3, step 3b).
-\ Canonical names for the slots an arm made: in an arm walked under a test the outer mix
-\ cannot decide, the live slots numbered f0 and up (f0: the counter when the arm began) are
-\ renamed f0, f0+1, ... from the bottom, and the counter set after them. Older slots keep
-\ their names. Two arms that leave the same layout then agree on every name.
+\ Canonical names for the slots an arm made (RENUM, used by WALK). The live slots numbered n0
+\ and up (n0: the fresh counter, field 6, when the arm began) are renamed n0, n0+1, ... from
+\ the bottom, wherever they occur (field 1, the residual stack; field 0, the ast; field 9,
+\ the values still to place), and the counter is set after them. Older slots keep their
+\ names, so the joins of this mix's own dynamic IFs, which keep older slots by name, are
+\ unaffected. MS1, MAP-SLOT: a slot through the map (old . new pairs); MAP-VAL, MAP-VL,
+\ MAP-SL: a value, a list of values, a list of slots; MKMAP: the map from the bottom-first
+\ slot list.
 : MS1 ( s l -- s' )
   NIL? IF DROP ELSE UNCONS -ROT UNPAIR -ROT OVER = IF DROP NIP ELSE NIP SWAP MS1 THEN THEN ;
 : MAP-SLOT ( m s -- m s' ) OVER MS1 ;
@@ -390,7 +391,13 @@ DEFER SEQ ( S -- S )
   SWAP NIL X1 ROT SWAP MAP-SL ROT SWAP X1 DROP
   NIL X0 ROT SWAP MAP-VL ROT SWAP X0 DROP
   NIL X9 ROT SWAP MAP-VL ROT SWAP X9 DROP NIP ;
-: WALK ( S arm -- S ) SWAP G6 ROT ROT SWAP X13 SWAP SEQ SWAP X13 DROP SWAP RENUM ;
+\ A static IF: the chosen arm is prepended to the items still to walk, and walked here to the
+\ end of the body, then the slots it made are renamed (RENUM). The residual is what walking
+\ on would give; the difference shows only to a mix specializing this one, to which the test
+\ may be dynamic: both arms then end at the same place (no items left) with the same slot
+\ names wherever they leave the same layout, and its join keeps them (rung 3, step 3b).
+: PREPEND ( S l -- S ) SWAP 0 X13 ROT SWAP APPEND X13 DROP ;
+: WALK ( S arm -- S ) SWAP G6 ROT ROT SWAP PREPEND SEQ SWAP RENUM ;
 : M-IF ( S te -- S )
   SWAP APOP TAG 2 < IF VAL ROT SWAP IF UNPAIR DROP ELSE UNPAIR NIP THEN WALK
   ELSE ROT DYN-IF THEN ;

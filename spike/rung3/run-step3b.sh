@@ -6,7 +6,8 @@
 #   1. the compiler's output is, byte for byte, what mix.fs prints for that program (the
 #      first projection, on the IVM), and
 #   2. that output, compiled, gives what micro2.fs interpreting the program gives, on each n.
-# Usage: ./run-step3b.sh L. Needs IVM and out/mix.iv (./build.sh). Outputs in out/step3b/.
+# Usage: ./run-step3b.sh L. Needs IVM, and out/mix-full.fs and out/mix.iv (./build.sh).
+# Outputs in out/step3b/.
 set -u
 cd "$(dirname "$0")"
 L=${1:-1}

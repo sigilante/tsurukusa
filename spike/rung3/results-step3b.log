@@ -1,0 +1,21 @@
+# run-step3b.sh, 2026-12-06, mix.fs and mix.py at the commit that adds this log
+== ./run-step3b.sh 1
+compiler for 1 letters:   126076 bytes, 5 s (\ mix: 3 passes, 3 restarts, 4 memo keys, 0 generalizations)
+4 programs: output same as mix.fs's, compiled runs checked on n = 0, 3, 12
+interactions, summed: compiler 32925, mix.fs 5575745
+exit 0
+== ./run-step3b.sh 2
+compiler for 2 letters:   218943 bytes, 7 s (\ mix: 3 passes, 3 restarts, 4 memo keys, 0 generalizations)
+16 programs: output same as mix.fs's, compiled runs checked on n = 0, 3, 12
+interactions, summed: compiler 189891, mix.fs 24559088
+exit 0
+== ./run-step3b.sh 3
+compiler for 3 letters:   443762 bytes, 9 s (\ mix: 3 passes, 3 restarts, 4 memo keys, 0 generalizations)
+64 programs: output same as mix.fs's, compiled runs checked on n = 0, 3, 12
+interactions, summed: compiler 1087273, mix.fs 107393104
+exit 0
+== ./run-step3b.sh 4
+compiler for 4 letters:   776917 bytes, 13 s (\ mix: 3 passes, 3 restarts, 4 memo keys, 0 generalizations)
+256 programs: output same as mix.fs's, compiled runs checked on n = 0, 3, 12
+interactions, summed: compiler 6019507, mix.fs 466728704
+exit 0

@@ -350,23 +350,26 @@ source: a simulated step costs about 5K interactions. Two changes made the route
 
 The plan was `mix.py(mix.fs, I)`: the Python `mix` specializing the L0 `mix` to an
 interpreter `I`, with the program text dynamic. The result would be a compiler for `I`'s
-language, written in L0. It has not been produced. The outer `mix.py` runs out of time on
-the toy interpreter and out of memory on a smaller subject, `micro.fs`, for the reason
-"Why an online `mix` is not enough" gives, in a stronger form: with an online outer as
-well, the outer `mix` does not even finish. Along the way the attempt found two bugs in
-`mix.py`, one a miscompile, and made it about ten times faster.
+language, written in L0. With the program's length unknown it has not been produced (step
+3b produces it for a known length, after changes this attempt pointed to). The outer
+`mix.py` runs out of time on the toy interpreter and out of memory on a smaller subject,
+`micro.fs`, for the reason "Why an online `mix` is not enough" gives, in a stronger form:
+with an online outer as well, the outer `mix` does not even finish. Along the way the
+attempt found two bugs in `mix.py`, one a miscompile, and made it about nine times faster
+(in calls per second).
 
 **Subjects.**
 
 - `toyr.fs`: the toy interpreter (`spike/rung2/toyi.fs`) with a reader, so that it takes
   its program as text (`progtext.py` writes the text for a case). `mix.fs` specializes it
-  to the text of `fib` and returns FIB (187M interactions on the IVM).
+  to the text of `fib` and returns FIB (187M interactions on the IVM, 2026-12-05).
 - `micro.fs`: about 15 lines. A program is a string of `i`, `d`, `s` and other letters
   (add 1, double, square, subtract 1) ending in `;`. It runs on `n`, read afterwards.
   `mix.fs` specializes it to `iids;` and returns `1 + 1 + 2 * DUP SWAP *` (2.16M
-  interactions). The program is kept as one number, five codes per digit, so at most 13
-  operations; the first version kept a list, and failed the same way after a slower start
-  (below).
+  interactions; 2.29M with step 3b's `mix.fs`). The program is kept as one number, five
+  codes per digit, so at most 13 operations; the first version kept a list, and failed the
+  same way after a slower start (below). With the length known, a list works: step 3b's
+  `micro2.fs`.
 
 `run-step3.sh` is the check for when a compiler exists. On nine programs it compares the
 compiler's output, character for character, with what `mix.fs` prints for the program,
@@ -393,8 +396,8 @@ ok):
 indexed by word and input position, and `find_memo` skips hashing when no key has the
 word's name. In 150 s of cProfile on the toy baseline, the new version completes 8.9 times
 as many calls and 11.5 times as many primitive steps as the old one (2026-12-06, load
-about 3; the memo fix changes the path slightly, so the work is not identical). Rung 2's
-residuals are unchanged.
+about 3; the memo fix changes the path slightly, so the work is not identical). The speed
+changes leave rung 2's residuals unchanged (the memo fix is what changes 44 of them).
 
 **Measurements.** With the program static as well (`MIX_STATIC_EOF=1`: the static input
 is the whole input), `mix.py` merely evaluates `mix.fs`:
@@ -432,7 +435,7 @@ still going at 30 minutes. On `micro.fs` it fails in under 5 minutes, at 4 GB:
 
 Joining at `THEN` (`MIX_JOIN_THEN=1`, when both arms agree on everything static) avoids
 duplicating the rest of a body after every dynamic `IF`. On the rung-2 sweep it changes
-nothing (176 ok, a log identical to the default's, 2026-12-06). In step 3 it is needed, and not enough.
+nothing (176 ok, a log identical to the default's, 2026-12-06). In step 3 it was tried, and did not help; step 3b does not use it.
 
 **What this says.** The online inner `mix` decides by looking at tags, and the tags of
 values derived from the program text are unknown to the outer `mix`. An online outer
@@ -440,8 +443,10 @@ cannot recover them, since it too decides by looking. Glück's quasi self-applic
 (eq. 27) pairs an online inner with an outer that need not look: offline. The plan's other
 branch removes the looking from the inner instead: an inner `mix` that follows annotations
 (step 1 recorded them; 755 of 765 points of `tsk.fs` were decided one way on every run)
-makes its decisions from the subject's text alone, which the outer `mix` knows. That is
-the next step.
+makes its decisions from the subject's text alone, which the outer `mix` knows. That was
+the plan for the next step; step 3b took another route first, changing the online inner
+`mix` where the outer lost what it knew, and that route reached a compiler for programs of
+a known length. The annotation-following inner `mix` remains the plan for unknown length.
 
 **Opt-in modes added to `mix.py`** (all off by default; the defaults are unchanged apart
 from the two fixes): `MIX_GEN_STRUCT=n`, `MIX_JOIN_THEN=1`, `MIX_STATIC_EOF=1`, and
@@ -457,16 +462,25 @@ a compiler: an L0 program that reads a program's letters and prints, byte for by
 residual `mix.fs` prints for it. `run-step3b.sh L` makes the compiler for programs of `L`
 letters and checks it on every program of `L` letters over `i d s x`:
 
-| L | compiler made in | compiler size | programs | output same as `mix.fs`'s | compiled runs right (n = 0, 3, 12) | interactions, compiler / `mix.fs` |
+| L | compiler made in | compiler size | programs | output same as `mix.fs`'s | compiled runs right (n = 0, 3, 12) | interactions summed over the programs, compiler / `mix.fs` |
 |---|---|---|---|---|---|---|
-| 1 | 5 s | 126 KB | 4 | 4 | 4 | 32,925 / 5,567,089 |
-| 2 | 7 s | 219 KB | 16 | 16 | 16 | 189,891 / 24,495,728 |
-| 3 | 9 s | 444 KB | 64 | 64 | 64 | 1,087,273 / 107,024,720 |
-| 4 | 12 s | 777 KB | 256 | 256 | 256 | 6,019,507 / 464,795,392 |
+| 1 | 5 s | 126 KB | 4 | 4 | 4 | 32,925 / 5,575,745 |
+| 2 | 7 s | 219 KB | 16 | 16 | 16 | 189,891 / 24,559,088 |
+| 3 | 9 s | 444 KB | 64 | 64 | 64 | 1,087,273 / 107,393,104 |
+| 4 | 13 s | 777 KB | 256 | 256 | 256 | 6,019,507 / 466,728,704 |
 
-The outer `mix` makes 4 memo keys and no generalizations. The compiler dispatches on each
+(`results-step3b.log` holds the runs.) The outer `mix` makes 4 memo keys and no
+generalizations.
+
+**The compiler's contract.** It reads exactly `L` characters, none of them `;`, and
+prints what `mix.fs` prints for those characters followed by `;`. `MIX_DYN_CHARS=97,122`
+asserted that each is a lowercase letter, but the only comparison it decides is the
+subject's `59 =`, so any character but `;` works: the review checked 120 random pairs over
+`a` to `z`, and `A`, `0`, space, `{` and a backtick. Nothing checks the contract: given `;`,
+fewer characters or more, the compiler prints a wrong program, or ignores the rest.
+`MIX_DYN_LEN` also makes the end of input static after the tail, as `MIX_STATIC_EOF` does. The compiler dispatches on each
 letter (`DUP 105 = IF ...`) and emits the residual's text; it does the work of `mix.fs` in
-about one hundredth of the interactions.
+about a hundredth of the interactions (0.6% at L = 1, rising to 1.3% at L = 4).
 
 **What made it work.** Each step below removed one way the outer `mix` lost what the inner
 one knows; each was found by the stack and the keys at the point of failure (`diag/`):
@@ -478,12 +492,15 @@ one knows; each was found by the stack and the keys at the point of failure (`di
    the list's shape is static and only the letters are dynamic. The compiler is then one
    for programs of `L` letters. (Without the range, `micro2.fs`'s `59 =` test on a letter
    is dynamic, and the parse loop of the subject unfolds without bound.)
-2. **A static `IF` walks its arm** (`mix.fs`: `M-IF` calls `WALK`, not `PREPEND`). `mix.fs`
-   took a static `IF` by prepending the chosen arm to the items still to walk. When the
-   test is on a letter, the outer `mix` explores both arms, and at its join the two states
-   held different items: the inner `mix`'s place in the program became dynamic, and with
-   it everything after. Walking the arm with a nested `SEQ` and then restoring the items
-   brings both arms to the join at the same place.
+2. **A static `IF` walks to the end of the body** (`mix.fs`: `M-IF` calls `WALK`).
+   `mix.fs` took a static `IF` by prepending the chosen arm to the items still to walk,
+   and returning. When the test is on a letter, the outer `mix` explores both arms, and at
+   its join the two states held different items: the inner `mix`'s place in the program
+   became dynamic, and with it everything after. `WALK` prepends the arm as before, then
+   walks the items to the end of the body before returning, so both arms reach the join
+   with none left. (A first version walked only the arm and restored the items after it;
+   that cut short the continuation of a dynamic `IF` inside the arm, and the Gnome's
+   review found residuals up to 50% costlier and a subject that ran out of memory.)
 3. **Canonical slot names** (`mix.fs`: `WALK` ends with `RENUM`). `mix.fs` names residual
    slots from a counter, so an arm that emits `1 +` and one that emits `2 *` leave the same
    stack layout under different names, and the join made them dynamic; looking a slot up
@@ -505,9 +522,12 @@ one knows; each was found by the stack and the keys at the point of failure (`di
    does not terminate. `micro2.fs` reads n's first digit with `KEY`. This one changes the
    subject, not `mix`.
 
-Changes 2, 3 and 5 are in `mix.fs`; on the step-2 checks (`run-l0.sh`, with `TSK=1`) its
-residuals are unchanged (15 ok, every residual column identical) and it costs 0.5 to 3.1%
-more interactions. Changes 1 and 4 are opt-in modes of `mix.py`; with them off, the rung-2
+Changes 2, 3 and 5 are in `mix.fs`. On the step-2 checks (`run-l0.sh`, with `TSK=1`) its
+residuals are unchanged (15 ok, every residual column identical) and it costs 0.6 to 3.4%
+more interactions, the renaming's cost: `WALK` renames on every static `IF`, in the first
+projection too. On the review's 595 random subjects (static and dynamic `IF`s nested two
+or three deep, shuffles, pairs, `/MOD`, `KEY`), every residual costs what the old `mix.fs`'s
+did and prints what the direct compile prints. Changes 1 and 4 are opt-in modes of `mix.py`; with them off, the rung-2
 sweep is unchanged (176 ok, the same log).
 
 **Tried and dropped** (not kept as modes):
