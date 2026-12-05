@@ -228,3 +228,8 @@ spike/rung3/README.md is the prefatory note: the second projection needs only th
 `mix` in L0; an online inner `mix` would leave its tag dispatch in the compiler, so the
 inner `mix` follows annotations. First step: record those annotations from `mix.py`'s runs
 and test whether they are congruent.
+Status, 2026-12-05 (rung 3, step 1): recorded from `mix.py`'s runs over 52 sources, 755 of
+765 program points of `tsk.fs` get one decision in every run. The ten exceptions are the
+interpreted program's arithmetic and `IF` flag (static or dynamic with its data) and three
+call points (the specialization points). Offline annotations look feasible; they need a
+recursive binding-time type for the object stack (spike/rung3/README.md).

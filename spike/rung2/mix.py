@@ -515,6 +515,10 @@ class Mix:
         self.saw_bottom = False
         self.generalized = 0
 
+    def note(self, item, st):
+        """Called before each item is specialized; a no-op here. spike/rung3/trace.py
+        overrides it to record the decisions mix makes at each program point."""
+
     def name_of(self, key):
         if key not in self.names:
             self.names[key] = f'{key[0]}-{len(self.names)}'.replace('?', 'Q')
@@ -587,6 +591,7 @@ class Mix:
     # word's inputs; outs: how many values the word leaves.
     def seq(self, items, st, base, outs):
         for idx, it in enumerate(items):
+            self.note(it, st)
             kind = it[0]
             if kind == 'lit':
                 st.ast.append(('S', it[1]))

@@ -1,0 +1,88 @@
+# counter-static.txt: 43964 decisions at 712 points
+# counters-static.txt: 70083 decisions at 728 points
+# evenodd-static.txt: 62924 decisions at 709 points
+# fib-static.txt: 59266 decisions at 711 points
+# keys-static.txt: 59573 decisions at 711 points
+# p-gnome-a1-static.txt: 45112 decisions at 711 points
+# p-gnome-b1-static.txt: 46528 decisions at 711 points
+# p-gnome-b10-static.txt: 55855 decisions at 701 points
+# p-gnome-b11-static.txt: 48557 decisions at 692 points
+# p-gnome-b12-static.txt: 63183 decisions at 697 points
+# p-gnome-b2-static.txt: 50771 decisions at 711 points
+# p-gnome-b3-static.txt: 46013 decisions at 724 points
+# p-gnome-b4-static.txt: 46880 decisions at 695 points
+# p-gnome-b5-static.txt: 53322 decisions at 701 points
+# p-gnome-b6-static.txt: 79363 decisions at 716 points
+# p-gnome-b7-static.txt: 57259 decisions at 709 points
+# p-gnome-b8-static.txt: 52737 decisions at 703 points
+# p-gnome-b9-static.txt: 76575 decisions at 700 points
+# p-gnome-g1-static.txt: 60019 decisions at 705 points
+# p-gnome-g2-static.txt: 57513 decisions at 705 points
+# p-gnome-g4-static.txt: 62489 decisions at 705 points
+# p-gnome-g6-static.txt: 83200 decisions at 705 points
+# p-gnome-h1-static.txt: 121077 decisions at 708 points
+# p-gnome-h2-static.txt: 73608 decisions at 721 points
+# p-gnome-h3_20-static.txt: 67878 decisions at 705 points
+# p-gnome-h4-static.txt: 73525 decisions at 705 points
+# p-gnome-h5-static.txt: 71188 decisions at 710 points
+# p-gnome-i1-static.txt: 59824 decisions at 704 points
+# p-gnome-i2-static.txt: 68374 decisions at 704 points
+# p-gnome-i3-static.txt: 59134 decisions at 706 points
+# p-gnome-i4-static.txt: 71172 decisions at 709 points
+# p-gnome-i5-static.txt: 60485 decisions at 704 points
+# p-gnome-i7-static.txt: 59203 decisions at 727 points
+# p-gnome-i8-static.txt: 66577 decisions at 714 points
+# p-gnome-i9-static.txt: 79160 decisions at 701 points
+# p-gnome-k1-static.txt: 32510 decisions at 686 points
+# p-gnome-k2-static.txt: 11225 decisions at 559 points
+# p-witch-div-static.txt: 21178 decisions at 671 points
+# p-witch-four-static.txt: 30087 decisions at 683 points
+# p-witch-four2-static.txt: 31869 decisions at 694 points
+# p-witch-many10-static.txt: 153010 decisions at 679 points
+# p-witch-pc-static.txt: 36287 decisions at 691 points
+# p-witch-sem-static.txt: 21554 decisions at 505 points
+# p-witch-sem2-static.txt: 13152 decisions at 513 points
+# rotover-static.txt: 61937 decisions at 726 points
+# sumsq-static.txt: 61347 decisions at 713 points
+# t-cat-static.txt: 15556 decisions at 679 points
+# t-defer-static.txt: 60670 decisions at 695 points
+# t-nested-static.txt: 78393 decisions at 693 points
+# t-sq-static.txt: 11280 decisions at 626 points
+# t-strings-static.txt: 149176 decisions at 743 points
+# twins-static.txt: 52628 decisions at 709 points
+
+points with a decision: 765; one decision: 755; several: 10; items never reached: 2115 of 2880
+by kind (one / several): * 4/1, + 10/1, - 3/1, /MOD 1/1, < 8/1, = 68/1, EMIT 2/0, KEY 5/0, UNPAIR 75/0, call 454/3, if 125/1
+
+Points with several decisions:
+  ARITH:3e3e3e2e0
+       41 runs  < residual
+        4 runs  < now
+  ARITH:3e3e3e2t0
+       20 runs  = residual
+        5 runs  = now
+  ARITH:3e3e3t1
+       39 runs  * now
+       37 runs  * residual
+  ARITH:3e3t1
+       42 runs  - residual
+        4 runs  - now
+  ARITH:3t1
+       42 runs  + residual
+       12 runs  + now
+  EVAL-ITEM:5e2
+       52 runs  unfold
+       38 runs  residual
+  IF-N:5
+       46 runs  if D
+        7 runs  if S
+  N-RUN:7
+       43 runs  unfold
+       39 runs  residual
+  NP-B:3t5
+       26 runs  /MOD residual
+        2 runs  /MOD now
+  RUN-MAIN:11
+       51 runs  unfold
+        1 runs  residual
+memcap: peak 1833 MB, exit 0

@@ -106,3 +106,58 @@ What made `mix.py` work on `tsk.fs`, each item found the hard way:
 - **Self-application cost.** The specializer is a large program, and self-application
   treats its text as data. Rung 1's interpreted self-compilation took 436 billion
   interactions, which is a warning.
+
+## Step 1 (2026-12-05): recorded annotations
+
+`trace.py` subclasses `mix.py`'s `Mix` (through a no-op hook, `note`, called before each
+item) and records, in each run's final pass, what `mix` decided at each program point of
+the subject: whether each call is unfolded or becomes a residual word, whether each `IF`'s
+flag is static, and whether each arithmetic, `UNPAIR`, `EMIT` and `KEY` is computed now or
+left in the residual. It then joins the records over all runs.
+
+```
+cd spike/rung2
+DECISIONS_ONLY=1 python3 ../rung3/trace.py GO 1 out/*-toy.fs                  # the toy
+DECISIONS_ONLY=1 python3 ../rung3/trace.py MAIN 0 ../../tsk.fs::out/X-static.txt ...
+```
+
+(After `run.sh`, which writes `out/`. For `tsk.fs` the runs are the 52 sources of parts 2-4:
+`out/*-static.txt` without `grows`. Without `DECISIONS_ONLY`, the argument binding times are
+compared too.) The reports are `trace-toy.txt` and `trace-tsk.txt`.
+
+**The decisions are almost all monovariant.** On `tsk.fs`, over 52 sources, 765 program
+points are reached and 755 get the same decision in every context of every run. On the toy,
+301 of 305. The ten exceptions in `tsk.fs` are of two kinds, and both are where the
+*interpreted* program reaches into the interpreter:
+
+- **Its values (7 points).** The number domain's arithmetic (`ARITH`, five ops), its `/MOD`
+  (`NP-B`) and the flag of its `IF` (`IF-N`) are static when the interpreted program computes
+  on constants and dynamic when it computes on input. Annotating them needs polyvariance in
+  the binding times of the object stack's entries: one variant of `ARITH` for static
+  operands and one for dynamic ones. A monovariant join makes them dynamic and gives up
+  constant folding in the interpreted program, which rung 2's residuals use (`READ`'s first
+  step, `b12`).
+- **Its calls (3 points).** At `N-RUN` (the interpreter running a callee), the tail call to
+  `EVAL` in `EVAL-ITEM`, and `RUN-MAIN`'s `EVAL`, `mix` unfolds or makes a residual word
+  depending on whether the interpreted call recurses. That is the classic *specialization
+  point*. Offline, these become residual words always. The residual then has a word for
+  each word of the interpreted program, as a direct compile does, and loses the inlining
+  that made rung 2's residuals cheaper than direct.
+
+Everything else is static or dynamic regardless of the source: the parser, the checker, the
+dictionary, the dispatch on items and the object stack's spine.
+
+**The binding-time types vary.** Comparing argument binding times too, 107 points vary. Almost
+all of them are calls that carry the object stack, a static spine with dynamic leaves, at
+different lengths: `(S . (D . S))`, `(S . (D . (S . (D . S))))`, and so on. An offline analysis
+therefore needs a recursive binding-time type, "a list whose cells are static and whose
+heads are dynamic", rather than one fixed tree per point. This is the partially static
+list of the partial-evaluation literature. The analysis has to compute it, because
+recording cannot supply it.
+
+**What this says about the plan.** An offline `mix` for `tsk.fs` is not in trouble. The
+annotations are congruent apart from two well-understood kinds of point. Step 2 (an inner
+`mix` in L0, on the toy) can follow annotations of this form: the recorded decisions, made
+polyvariant over operand binding times at the value points, with the call points always
+residual. What the call-point choice costs in residual interactions is not measured yet.
+Measuring it is the first thing to do with an offline mode in `mix.py`.
