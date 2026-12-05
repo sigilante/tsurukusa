@@ -259,3 +259,7 @@ Status, 2026-12-05: rung 4 restated after Glück (PEPM 2009). The self-reproduct
 `cogen` is a structural property of the third projection, used here as a correctness test.
 A three-step bootstrap from `mix.py` reaches the same `cogen` more cheaply. Rung 3, step 2
 now compares an online inner `mix` (Glück's quasi self-application) with an offline one.
+Status, 2026-12-05 (rung 3, step 1b): with the interpreter's callee entry fixed as a
+specialization point and memoizing only under dynamic control (`spike/rung3/offline.py`),
+171 of 172 checks pass. Residuals cost 1.06× the online `mix`'s on average (worst 1.21×),
+and at most one interaction more than the direct compile.

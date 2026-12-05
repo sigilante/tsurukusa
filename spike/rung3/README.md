@@ -168,3 +168,52 @@ annotations are congruent apart from two well-understood kinds of point. Step 2 
 polyvariant over operand binding times at the value points, with the call points always
 residual. What the call-point choice costs in residual interactions is not measured yet.
 Measuring it is the first thing to do with an offline mode in `mix.py`.
+
+## Step 1b (2026-12-05): what fixing the specialization points costs
+
+`offline.py` is `mix.py` with its call points fixed in advance. At the interpreter's callee
+entry (`N-RUN`'s `EVAL` in `tsk.fs`, `CALL`'s in the toy), a call always becomes a residual
+word and is never unfolded. Everything else is still decided online, so this measures one
+variable. `run.sh` now takes `MIX` and an output directory `O`, and `compare.py` compares
+two of its logs:
+
+```
+cd spike/rung2
+MIX=../rung3/offline.py O=out-offline ./run.sh > off.log
+python3 ../rung3/compare.py out/run.log off.log
+```
+
+What the first attempts showed:
+
+- **Fixing every point step 1 found fails.** Fixing the evaluator's tail call as well
+  (`EVAL-ITEM`) makes a residual word of every item of the source, because that one textual
+  point serves them all. Correct, but a graft per item. The callee entry alone is the right
+  point.
+- **A forced word pre-empts generalization**, which `mix.py` does only when unfolding. A
+  static counter then makes a new word for each of its values, without end (`counter`). So
+  in a forced word's key, numbers computed under a dynamic `IF` are made dynamic, which is
+  the decision an offline analysis would make for them.
+- **Growing structure needs its own guard.** `mix.py`'s guard counts nested unfoldings, and
+  forced words do not nest. More than 64 forced words now means "grows in structure". The
+  most any case needs is 31.
+
+The results, over all 172 runs (151 to 159 comparable against online, depending on the
+variant):
+
+| Variant | Checks passed | Against online: less / same / more | Geometric mean, worst | Against direct: less / same / more |
+|---|---|---|---|---|
+| Every call at the point is a residual word | 163 | 28 / 24 / 108 | 1.08×, 11.2× | 133 / 13 / 9 |
+| Only calls under dynamic control (inside a residual `IF`) | 171 | 4 / 33 / 123 | 1.06×, 1.21× | 106 / 48 / 1 |
+
+- **The first variant** gives static programs a chain of empty residual words. For example,
+  `tests/defer.fs` costs 62 interactions against 8, and `strings` costs 123 against 11.
+- **The second variant** memoizes only under dynamic control, the usual offline rule
+  (Similix). It never costs more than 1.21× online, and is cheaper than or equal to direct
+  on all but one run: `gnome-h2` on input `0` costs 60 interactions against 59. There,
+  online folded `READ`'s first step into `MAIN`, and offline leaves it as a call.
+
+So an offline specialization point costs about 6% on average against the online `mix`, and
+at most 21%. It stays at or below the direct compile almost everywhere, because inlining is
+lost only where control is dynamic. Whether a call is under dynamic control depends on the
+binding times of the `IF` flags, which are among the value points of step 1 (`IF-N`). An
+analysis must compute them per variant.
