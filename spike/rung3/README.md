@@ -57,12 +57,19 @@ first: `mix.py` already makes every one of those decisions online, so they can b
    on different runs, an offline `mix` for `tsk.fs` is in trouble however it is built. That
    is worth knowing before writing any L0. This takes a day, in Python.
 2. **Asymmetric self-application on the toy.** Write a small inner `mix` in L0 for the toy
-   sub-language (numbers, arithmetic, `IF`, calls) and run `mix.py(mix.fs, toyi.fs)`. First
-   make the inner `mix` online, to measure the expected failure: how much of the tag dispatch
-   stays in the generated compiler. Then make it follow recorded annotations, and see how much
-   of the dispatch goes away. This is the cheapest experiment that is honestly the second
-   projection.
-3. **Scale the inner `mix` to `tsk.fs`.** Add partly known pairs, the residual stack and
+   sub-language (numbers, arithmetic, `IF`, calls) and run `mix.py(mix.fs, toyi.fs)`. This is
+   the cheapest experiment that is honestly the second projection. Build the inner `mix` two
+   ways and compare them on two measures: how much tag dispatch the generated compiler keeps,
+   and how good the residuals it writes are.
+   - **Online.** Glück calls an outer specializer applied to an inner online one *quasi
+     self-application* ("Is There a Fourth Futamura Projection?", PEPM 2009, §4.3, eq. 27).
+     It keeps the online specializer's residual quality. Its cost is tag tests left in the
+     compiler. Step 1 suggests those tests would be confined to the ten points that vary, and
+     those are exactly where online beats offline: constant folding in the interpreted
+     program, and inlining at the call points.
+   - **Offline**, following the recorded annotations.
+3. **Scale the inner `mix` to `tsk.fs`**, the toy's language extended to the full one
+   (Glück §7.3: a compiler generator for a small language helps build one for a larger). Add partly known pairs, the residual stack and
    generalization. Then check it as in "How it will be tested" below.
 4. **Infer, don't record.** Replace the recorded annotations with an analysis, or with a
    binding-time check over hand-written annotations, so that the compiler generator does not

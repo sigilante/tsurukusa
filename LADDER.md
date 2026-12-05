@@ -181,9 +181,31 @@ Test: the generated compiler beside `tsk.fs`, compared on output, size and work 
 
 ## Rung 4: the third projection, and a second fixpoint
 
-`mix(mix, mix)` gives `cogen`, and `cogen(I)` gives a compiler. Fed the binding-time-annotated
-`mix` it came from, `cogen` reproduces itself: a derivation fixpoint, alongside the bootstrap
-fixpoint of rung 0.
+`mix(mix, mix)` gives `cogen`, and `cogen(I)` gives a compiler. Fed the `mix` it came from,
+`cogen` reproduces itself: `cogen(mix) = cogen`. That fixpoint is not an extra achievement.
+Every compiler generator made by the third projection has it, by construction (Glück, "Is
+There a Fourth Futamura Projection?", PEPM 2009, Theorem 1). It serves two other purposes:
+
+- **A correctness test** (Glück §5.4). If the regenerated `cogen` differs textually from the
+  original, `mix` has a bug. That is the same discipline as rung 0's bootstrap fixpoint.
+- **A speed measure.** The ratio of the two ways of producing `cogen`, by double
+  self-application and by `cogen` applied to `mix`, measures how efficient `cogen` is.
+
+**A cheaper route than double self-application** (Glück §5, eq. 42; the language rule of
+Fig. 5). Write `cog_ijk = s_i(s_j, s_k)`. Then `cog_011 = mix.py(mix.fs, mix.fs)` already
+behaves like `cog_111 = mix.fs(mix.fs, mix.fs)`, and `cog_011(mix.fs)` *is* `cog_111`. A
+compiler generator takes its languages from the specializer it is applied to, so `cog_111`
+is an L0 program even though `mix.py` is Python. The chain is:
+
+1. `cog_011 = mix.py(mix.fs, mix.fs)`;
+2. `cog_111 = cog_011(mix.fs)`;
+3. the test: `cog_111(mix.fs)` equals `cog_111` byte for byte.
+
+Double self-application multiplies the costs of the levels of interpretation, and the chain
+adds them. That matters on a machine where one level of interpreted self-compilation cost
+436 billion interactions. The chain does not excuse a weak `mix.fs`, though. It gives the
+same `cog_111` as double self-application, so a poor `mix.fs` gives a poor `cogen` either
+way.
 
 ## A parallel track: `mix` on nets
 
@@ -233,3 +255,7 @@ Status, 2026-12-05 (rung 3, step 1): recorded from `mix.py`'s runs over 52 sourc
 interpreted program's arithmetic and `IF` flag (static or dynamic with its data) and three
 call points (the specialization points). Offline annotations look feasible; they need a
 recursive binding-time type for the object stack (spike/rung3/README.md).
+Status, 2026-12-05: rung 4 restated after Glück (PEPM 2009). The self-reproduction of
+`cogen` is a structural property of the third projection, used here as a correctness test.
+A three-step bootstrap from `mix.py` reaches the same `cogen` more cheaply. Rung 3, step 2
+now compares an online inner `mix` (Glück's quasi self-application) with an offline one.
