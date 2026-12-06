@@ -9,6 +9,7 @@
 #                             case compiled directly (rung 2's CASE-read.fs), on n
 # Needs IVM (the ivm binary), gtimeout (GNU coreutils), out/mix.iv (./build.sh), and rung 2's
 # toy files in ../rung2/$R2 (default out-fix; spike/rung2/run.sh with O=out-fix makes them).
+# SUBJ=toyra-nc PTS='EVAL READ READ ;' runs the call-free toy (the step 5 bisection).
 set -u
 cd "$(dirname "$0")"
 IVM=${IVM:-ivm}
@@ -21,14 +22,17 @@ CASES=${CASES:-"fib evenodd sumsq rotover counter counters twins keepjoin"}
 nval() { case $1 in counter|counters|twins) echo 7;; keepjoin) echo 1;; *) echo 20;; esac; }
 tot1() { awk '/Total/ {gsub(/_/, "", $2); print $2}' "$1"; }
 python3 mktoyra.py > /dev/null
+python3 mktoyra-nc.py > /dev/null
 python3 mkomix.py > /dev/null
 sed '/^\\ ---- Compiling everything/,$d' ../../tsk.fs > out/omix-full.fs
 cat omix.fs >> out/omix-full.fs
 "$IVM" run --no-stats $T < out/omix-full.fs > out/omix.iv
 if grep -q '^//' out/omix.iv; then echo "omix.fs does not compile"; exit 2; fi
 [ -s out/mix.iv ] || { echo "no out/mix.iv: run ./build.sh"; exit 2; }
-P='CALL EVAL READ READ ;'
-{ echo "$P"; cat toyra.fs; echo RUN; } > $O/static.txt
+# SUBJ: the subject (toyra, or toyra-nc for the bisection: no CALL); PTS: its memo points.
+SUBJ=${SUBJ:-toyra}
+P=${PTS:-'CALL EVAL READ READ ;'}
+{ echo "$P"; cat $SUBJ.fs; echo RUN; } > $O/static.txt
 { echo "$P"; cat toyr.fs; echo RUN; } > $O/static0.txt
 for c in $CASES; do
   [ -s $R2/$c-toy.fs ] || { echo "no $R2/$c-toy.fs"; exit 2; }

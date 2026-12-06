@@ -374,3 +374,17 @@ point of rung 3), 7 and 8 (no concrete case). Back the arity split and CPS out i
 not converge on the smaller subject, rather than raising MIX_CPS.
 
 Waiting on Neal's choice.
+- Neal, 2026-12-07: bisect first. toyra-nc.fs (mktoyra-nc.py: toyra without CALL; a call item
+  is skipped, RUN enters the entry body, so TAKE-N and CONCAT never run); run-step5.sh takes
+  SUBJ and PTS. Checked on nc1 (call-free, one IF): both toys print 3 and H for n = 3, 7;
+  omix.fs's first projection with points READ READ is one reader loop and MAIN with one IF,
+  and runs right. Second projection, the division above with SEQ:0.2 and MIX_CPS=4: killed at
+  4.5 GB in pass 1 (SEQ 83, INST 46), the same profile as the full toy. So CALL is not the
+  cause. Next: the same with MIX_CPS=0, to tell CPS from the online stack.
+- The same with MIX_CPS=0: killed at 4.2 GB in pass 2 (SEQ 43, INST 26). So neither CALL nor
+  CPS is the cause: a subject with no calls at all, whose residual is one loop and one IF,
+  still makes the outer's specializations of the inner's SEQ and INST multiply. micro2 (no
+  object stack of computed values, no IF on them) self-applies; the toy without calls does
+  not. What is left is the online inner's own decision-making over the abstract object stack
+  (the Poet's reading). Pending Neal: the offline inner (the Poet's idea 2), prototyped in
+  Python on toyra-nc first.
