@@ -388,3 +388,20 @@ Waiting on Neal's choice.
   not. What is left is the online inner's own decision-making over the abstract object stack
   (the Poet's reading). Pending Neal: the offline inner (the Poet's idea 2), prototyped in
   Python on toyra-nc first.
+- Neal, 2026-12-07: diagnose one level deeper. In the call-free run (CPS off), S's items
+  (field 13, the subject code the inner walks) is dynamic in 13 of 43 SEQ keys: the outer
+  specialized SEQ on unknown code. Source: S-FROM fetched a residual word's body by the word
+  id in its memo key, and the memo table is dynamic to the outer. This is the textbook case
+  for the Trick on program points (the pending loop of flowchart mix): the id is one of a
+  static set, a point's callee or MAIN for residual 0. omix (mkomix.py, 54 edits): SPEC-W
+  tries each in turn and specializes with the match static (SPEC-C), each arm running SEQ and
+  END-SPEC whole; MAIN's id joins G field 9. Toy first projection unchanged (7 of 8, counters
+  as intended); nc1 unchanged.
+- With the driver Trick (call-free toy, CPS off): killed at 4.3 GB in pass 1 (INST 109,
+  SEQ 65). The Trick did its part: in every SEQ key items (13) and wid (11) are static now.
+  The stop moved to the abstract stack (field 0): wholly dynamic, (V . (V . V)), in 20 of 65
+  SEQ keys, and in many partial shapes in the rest; INST's keys vary in the shapes it
+  instantiates. Same cause on the input side: S-FROM rebuilds a residual word's abstract
+  arguments from its memo key (UNPACK-KEY, INST-ALL), so their shape is as dynamic as the
+  table. The arity split covered outputs only. Stopped here for Neal (his rule: when stuck,
+  pause and think).

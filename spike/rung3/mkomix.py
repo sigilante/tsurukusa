@@ -312,6 +312,33 @@ ed(": LIVE-END ( S -- G )\n"
    "  AOUTS SKEL-ALL GEN-SH OVER G16 NIP ROT SWAP SMEMO-SHAPE PAIR SWAP DROP ROT SWAP UNPAIR\n"
    "  SWAP IF OVER OVER JOINSH GEN-SH ROT DROP ROT SWAP TRICK-S ROT OVER SWAP SKLIST= 0=\n"
    "  ELSE DROP 1 THEN\n")
+# The Trick on the driver (step 5, after the bisection; OFFLINE.md). A residual word's
+# memo key names the subject word it specializes (field 11, wid), and S-FROM fetched that
+# word's body by it. To an outer mix the memo table is dynamic, so the body was dynamic and
+# the outer specialized SEQ on unknown code (13 of 43 SEQ keys in the call-free toy's run).
+# But wid is one of a static set: a point's callee, or MAIN for residual 0. SPEC-W tries
+# each in turn and specializes with the matching one, static; each arm runs SEQ and END-SPEC
+# whole, so no join at the IF chain merges the arms' code. MAIN's id joins the annotation
+# ids in G field 9: ( SKEY . ( SNUM . ( SRAW . MAIN ) ) ).
+ed(": ANN-IDS ( d -- d ids ) SKEY-ID SWAP SNUM-ID SWAP SRAW-ID ROT",
+   ": ANN-IDS ( d -- d ids ) SKEY-ID SWAP SNUM-ID SWAP SRAW-ID SWAP S-MAIN ID-BY-NAME ROT SWAP PAIR ROT")
+ed("  ELSE SWAP SG9 UNPAIR NIP UNPAIR NIP ROT DUP ROT = IF DROP M-SRAW",
+   "  ELSE SWAP SG9 UNPAIR NIP UNPAIR NIP UNPAIR DROP ROT DUP ROT = IF DROP M-SRAW")
+ed("  G11 SGET-BI DROP X13 DROP SG6 X14 DROP ;\n", "  SG6 X14 DROP ;\n")
+ed(": PASS-LOOP ( G id -- G )\n",
+   ": SMID ( S -- S mid ) SG9 UNPAIR NIP UNPAIR NIP UNPAIR NIP ;\n"
+   "\\ Specialize S as word c (static): its body, then the walk.\n"
+   ": SPEC-C ( S c -- G ) SWAP OVER X11 DROP SWAP SGET-BI DROP X13 DROP SEQ END-SPEC ;\n"
+   "\\ The Trick: wid is a point's callee or MAIN; find which, and specialize with it static.\n"
+   ": TRICK-W ( S pts -- G )\n"
+   "  NIL? IF DROP SMID SPEC-C\n"
+   "  ELSE UNCONS SWAP UNPAIR NIP ROT G11 ROT DUP ROT =\n"
+   "    IF ROT DROP SPEC-C ELSE DROP SWAP TRICK-W THEN\n"
+   "  THEN ;\n"
+   ": SPEC-W ( S -- G ) G14 TRICK-W ;\n"
+   ": PASS-LOOP ( G id -- G )\n")
+ed("OVER SWAP < IF DUP ROT SWAP S-FROM SEQ END-SPEC SWAP 1 + PASS-LOOP",
+   "OVER SWAP < IF DUP ROT SWAP S-FROM SPEC-W SWAP 1 + PASS-LOOP")
 for old, new in E:
     n = src.count(old)
     if n != 1:
