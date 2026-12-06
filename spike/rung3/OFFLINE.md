@@ -322,3 +322,19 @@ Neal, 2026-12-06: "We need to climb the ladder with care. I endorse #1 as our ne
   names and defs out of G (content-addressed names), which removes key growth at no cost in
   precision but changes the residuals' names. micro2 after STASH and the cache bound: second
   51 keys (60 before), peak 292 MB (2.0 GB before); check 380 of 380.
+- Neal, 2026-12-07: the case split on arity ("the Trick"), recommended over one calling
+  convention and declared stack effects.
+- Neal, 2026-12-07: bounded CPS in mix.py (the Trick needs the caller's continuation copied
+  per case, not joined at the callee's return), then the arity-only split. mix.py MIX_CPS=M
+  (commit 4b78756): off, rung 2 residuals byte-identical; 4, rung 2 passes, 40 residuals more
+  static. Shape census (Python L0, CALL-EMIT's argument on fib and counters): a shape list is
+  the object stack as an L0 list spine with dynamic or static-number items over a static nil,
+  plus the opaque code. A split on full structure would enumerate ~100 paths per call site;
+  Neal chose arity only. omix: residual words' recorded shapes generalized (GEN-SK: dynamic,
+  opaque, or a spine of at most 4 cells with dynamic items over the static nil); TRICK-S
+  rebuilds a dynamic shape from EL-KIND's number by a chain of IFs, per output, the callee's
+  declared outs (kept in the word trie) giving the count. First slip: a spine of static items
+  is a tag-4 pair, and GEN-SK made it wholly dynamic, so the inner unfolded the toy's CONCAT
+  on it without end (evenodd); CELL? accepts tag 2 or 4. Toy first projection: 7 of 8
+  byte-identical, counters differs as intended (X2 returns its two constants at run time), and
+  all 8 compile and run as rung 2's direct compile.

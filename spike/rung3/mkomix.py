@@ -253,6 +253,65 @@ ed(": PL-SLOTS ( S ks -- S ) NIL? IF DROP ELSE UNCONS -ROT MK-D PL-DYN SWAP PL-S
 ed(": INST-ALL ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT INST APUSH SWAP INST-ALL THEN ;",
    ": INST-ALL0 ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT INST APUSH SWAP INST-ALL0 THEN ;\n"
    ": INST-ALL ( S l -- S ) SWAP STASH ROT INST-ALL0 UNSTASH ;")
+# Step 5, arity-only case split (Neal, 2026-12-07; needs MIX_CPS in the outer). A residual
+# word's recorded output shapes are generalized to a closed family (GEN-SK): a dynamic value,
+# an opaque value, or an L0 list spine of at most 4 cells with dynamic items ending in the
+# static nil. Where a shape comes from the memo table (dynamic once the table is), TRICK-S
+# rebuilds it from a number (EL-KIND, residual in the outer: MIX_DIV EL-KIND:0) by a chain of
+# IFs, one static skeleton per arm; the count of outputs is the callee's declared outs (now
+# kept in the word trie next to body and ins), carried in field 18. In the first projection
+# the split is the identity; the generalization makes residual words return constants as
+# runtime values, so the first projection is no longer byte-identical to mix.fs.
+ed(": ENT>X ( e -- p ) DUP ID-OF SWAP DUP BODY-OF SWAP INS-OF PAIR 1 SWAP PAIR PAIR ;",
+   ": OUTS-OF ( e -- outs ) UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR DROP ;\n"
+   ": ENT>X ( e -- p ) DUP ID-OF SWAP DUP BODY-OF OVER INS-OF PAIR SWAP OUTS-OF PAIR 1 SWAP PAIR PAIR ;")
+ed("  IF UNPAIR ELSE DROP 2 X8 DROP NIL 0 THEN ;",
+   "  IF UNPAIR DROP UNPAIR ELSE DROP 2 X8 DROP NIL 0 THEN ;\n"
+   ": GET-OUTS ( G id -- G outs )\n"
+   "  SWAP 0 X4 ROT TL ROT ROT X4 DROP SWAP UNPAIR SWAP\n"
+   "  IF UNPAIR NIP ELSE DROP 0 THEN ;")
+ed(": SGET-BI ( S id -- S body ins ) SWAP 0 X15 ROT GET-BI PAIR SWAP ROT SWAP X15 DROP SWAP UNPAIR ;",
+   ": SGET-BI ( S id -- S body ins ) SWAP 0 X15 ROT GET-BI PAIR SWAP ROT SWAP X15 DROP SWAP UNPAIR ;\n"
+   ": SGET-OUTS ( S id -- S outs ) SWAP 0 X15 ROT GET-OUTS SWAP ROT SWAP X15 DROP SWAP ;")
+ed(": CALL-EMIT ( S mid sh -- S )\n",
+   ": CELL-PARTS? ( sk -- f )\n"
+   "  VAL UNPAIR SWAP TAG 0 = IF VAL 1 = IF TAG NIP PTAG? ELSE DROP 0 THEN ELSE DROP DROP 0 THEN ;\n"
+   "\\ A list cell ( 1 . ( item . rest ) ) as a skeleton: a pair (tag 2, or 4 when all static).\n"
+   ": CELL? ( sk -- f ) TAG PTAG? IF CELL-PARTS? ELSE DROP 0 THEN ;\n"
+   ": TNIL ( -- sk ) 0 0 PAIR 0 0 PAIR 0 0 PAIR PAIR 4 SWAP PAIR PAIR 4 SWAP PAIR ;\n"
+   ": MK-CELL ( rest -- sk ) 0 MK-D SWAP PAIR 2 SWAP PAIR 0 1 PAIR SWAP PAIR 2 SWAP PAIR ;\n"
+   ": GEN-SK ( sk d -- sk )\n"
+   "  SWAP TAG 5 = IF NIP\n"
+   "  ELSE DUP CELL?\n"
+   "    IF SWAP DUP 0= IF DROP DROP 0 MK-D\n"
+   "      ELSE 1 - SWAP VAL UNPAIR NIP VAL UNPAIR NIP SWAP GEN-SK MK-CELL THEN\n"
+   "    ELSE DUP TNIL SK= IF NIP ELSE DROP DROP 0 MK-D THEN THEN THEN ;\n"
+   ": GEN-SH ( sh -- sh ) NIL? IF ELSE UNCONS SWAP 4 GEN-SK SWAP GEN-SH CONS THEN ;\n"
+   ": SPINE-LEN ( sk n -- n )\n"
+   "  OVER CELL? IF 1 + SWAP VAL UNPAIR NIP VAL UNPAIR NIP SWAP SPINE-LEN ELSE NIP THEN ;\n"
+   ": EL-KIND ( sk -- sk k ) TAG DUP 3 = IF DROP 0 ELSE 5 = IF 1 ELSE DUP 0 SPINE-LEN 2 + THEN THEN ;\n"
+   ": EL-TRICK ( sk -- sk ) EL-KIND\n"
+   "  DUP 1 = IF DROP VAL 5 SWAP PAIR\n"
+   "  ELSE DUP 2 = IF DROP DROP TNIL\n"
+   "  ELSE DUP 3 = IF DROP DROP TNIL MK-CELL\n"
+   "  ELSE DUP 4 = IF DROP DROP TNIL MK-CELL MK-CELL\n"
+   "  ELSE DUP 5 = IF DROP DROP TNIL MK-CELL MK-CELL MK-CELL\n"
+   "  ELSE 6 = IF DROP TNIL MK-CELL MK-CELL MK-CELL MK-CELL\n"
+   "  ELSE DROP 0 MK-D THEN THEN THEN THEN THEN THEN ;\n"
+   ": SH-TRICK ( sh n -- sh )\n"
+   "  DUP 0= IF DROP DROP NIL ELSE 1 - SWAP UNCONS SWAP EL-TRICK SWAP ROT SH-TRICK CONS THEN ;\n"
+   ": TRICK-S ( S sh -- S sh ) SWAP G18 ROT SWAP SH-TRICK ;\n"
+   ": CALL-EMIT ( S mid sh -- S )\n  ROT SWAP TRICK-S ROT SWAP\n")
+ed(": MEMO-CALL ( S id -- S )\n  DUP ROT",
+   ": MEMO-CALL ( S id -- S )\n  SWAP OVER SGET-OUTS X18 DROP SWAP\n  DUP ROT")
+ed(": LIVE-END ( S -- G )\n"
+   "  AOUTS SKEL-ALL OVER G16 NIP ROT SWAP SMEMO-SHAPE PAIR SWAP DROP ROT SWAP UNPAIR\n"
+   "  SWAP IF OVER OVER JOINSH ROT DROP DUP ROT SKLIST= 0= ELSE DROP 1 THEN\n",
+   ": LIVE-END ( S -- G )\n"
+   "  G11 SGET-OUTS X18 DROP\n"
+   "  AOUTS SKEL-ALL GEN-SH OVER G16 NIP ROT SWAP SMEMO-SHAPE PAIR SWAP DROP ROT SWAP UNPAIR\n"
+   "  SWAP IF OVER OVER JOINSH GEN-SH ROT DROP ROT SWAP TRICK-S ROT OVER SWAP SKLIST= 0=\n"
+   "  ELSE DROP 1 THEN\n")
 for old, new in E:
     n = src.count(old)
     if n != 1:
