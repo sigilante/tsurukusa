@@ -82,6 +82,13 @@ GEN_STRUCT = 0 if not _gs else 200 if _gs == '1' else int(_gs)
 # 2 to its power. (Joining at every THEN lost the first projection on tsk.fs, whose IF-N
 # picks the arm's static items inside the IF and runs them after THEN.)
 JOIN_THEN = bool(__import__('os').environ.get('MIX_JOIN_THEN'))
+# MIX_CPS=M (rung 3, step 5): bounded continuation copying. A dynamic IF whose arms end a
+# word in states that differ in something static is not joined at that word's end: the caller
+# runs the rest of its body once per arm (a Fork), so a callee's static result survives the
+# return ("the Trick" in the subject then holds). Forks with more than M leaves, and every
+# fork at the end of a residual word, are joined as before. 0 (default): join at the end of
+# the word, as before.
+CPS = int(__import__('os').environ.get('MIX_CPS', 0))
 # MIX_STATIC_EOF=1: the static input is the whole input; KEY past its end is EOF, statically.
 STATIC_EOF = bool(__import__('os').environ.get('MIX_STATIC_EOF'))
 # MIX_DYN_LEN=L (rung 3): the dynamic input is exactly L characters, then MIX_DYN_TAIL
@@ -420,6 +427,24 @@ def reorder(n, perm):
     return seen[goal]
 
 
+class Fork:
+    """The result of a dynamic IF not yet joined (MIX_CPS): st is the state at the IF (its
+    flag consumed), a and b the arms' results (State, Fork, or None for bottom)."""
+    __slots__ = ('st', 'a', 'b')
+
+    def __init__(self, st, a, b):
+        self.st, self.a, self.b = st, a, b
+
+
+def fork_leaves(r, out):
+    if isinstance(r, Fork):
+        fork_leaves(r.a, out)
+        fork_leaves(r.b, out)
+    elif r is not None:
+        out.append(r)
+    return out
+
+
 class State:
     """The abstract host stack, the residual stack (slot names, bottom first), and code."""
 
@@ -626,7 +651,7 @@ class Mix:
         self.unfolding.append((key, self.dyn))
         self._push(key, norm_key(key))
         try:
-            st = self.seq(w.body, st, 0, w.outs)
+            st = self.join_tree(self.seq(w.body, st, 0, w.outs), 0, w.outs)
         finally:
             self.unfolding.pop()
             self._pop(key)
@@ -701,7 +726,9 @@ class Mix:
             elif kind == 'prim':
                 self.prim(it[1], st)
             elif kind == 'call':
-                self.call(it[1], st)
+                r = self.call(it[1], st)
+                if r is not None:
+                    return self.cont(r, items[idx + 1:], base, outs)
             elif kind == 'if':
                 f = st.ast.pop()
                 rest = items[idx + 1:]
@@ -734,6 +761,17 @@ class Mix:
         finally:
             self.dyn -= 1
         a, b = arms
+        if then_join and (isinstance(a, Fork) or isinstance(b, Fork)):
+            return None
+        if CPS and not then_join:
+            if a is None and b is None:
+                raise Bottom()
+            return self.bound(Fork(st, a, b) if a is not None and b is not None else a or b,
+                              base, outs)
+        return self.join2(st, a, b, base, outs, then_join)
+
+    def join2(self, st, a, b, base, outs, then_join=False):
+        """Join the arms a and b of a dynamic IF taken in state st (the end of dyn_if)."""
         if a is not None and b is not None and a.inp != b.inp:
             raise SystemExit('the arms of a dynamic IF read different amounts of static input')
         if a is None and b is None:
@@ -980,7 +1018,55 @@ class Mix:
         finally:
             self.unfolding.pop()
             self._pop(key)
+        if isinstance(st2, Fork):
+            # A fork whose leaves agree on everything static loses nothing by joining here.
+            ls = fork_leaves(st2, [])
+            k0 = ([norm(skel(x)) for x in ls[0].ast], ls[0].inp)
+            if all(([norm(skel(x)) for x in l.ast], l.inp) == k0 for l in ls[1:]):
+                st2 = self.join_tree(st2, base, w.outs)
+            else:
+                return st2
         st.ast, st.res, st.code = st2.ast, st2.res, st2.code
+        return None
+
+    # -- MIX_CPS: forks
+    def join_tree(self, r, base, outs):
+        if not isinstance(r, Fork):
+            return r
+        a = self.join_tree(r.a, base, outs)
+        b = self.join_tree(r.b, base, outs)
+        if a is None and b is None:
+            raise Bottom()
+        return self.join2(r.st, a, b, base, outs)
+
+    def bound(self, r, base, outs):
+        if isinstance(r, Fork) and len(fork_leaves(r, [])) > CPS:
+            return self.join_tree(r, base, outs)
+        return r
+
+    def cont(self, r, rest, base, outs):
+        """Run rest once per leaf of the fork r (each under the dynamic IFs above it)."""
+        def go(r):
+            if r is None:
+                return None
+            if not isinstance(r, Fork):
+                return self.seq(rest, r, base, outs)
+            self.dyn += 1
+            try:
+                a, b = safe(r.a), safe(r.b)
+            finally:
+                self.dyn -= 1
+            if a is None and b is None:
+                raise Bottom()
+            return Fork(r.st, a, b) if a is not None and b is not None else a or b
+
+        def safe(x):
+            try:
+                return go(x)
+            except Bottom:
+                self.saw_bottom = True
+                return None
+        return self.bound(go(r), base, outs)
 
     def inst_out(self, sk, st):
         if sk[0] in NUM:
