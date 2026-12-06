@@ -197,6 +197,16 @@ def parse(src):
 
 _skel = {}
 _shape = {}
+# The three identity caches (_skel, _norm, _shape) keep every value they have seen alive, so
+# a long run (rung 3's toy self-application) grew past 4 GB on them alone. Each is cleared when
+# it reaches CACHE_MAX entries; they are pure memo tables, so clearing changes no result.
+CACHE_MAX = int(__import__('os').environ.get('MIX_CACHE_MAX', 200000))
+
+
+def _put(cache, k, v):
+    if len(cache) >= CACHE_MAX:
+        cache.clear()
+    cache[k] = v
 
 
 def skel(v):
@@ -211,7 +221,7 @@ def skel(v):
         return hit[1]
     a, b = skel(v[1]), skel(v[2])
     r = v if (a is v[1] and b is v[2]) else ('P', a, b)
-    _skel[id(v)] = (v, r)
+    _put(_skel, id(v), (v, r))
     return r
 
 
@@ -272,7 +282,7 @@ def norm(sk):
         return hit[1]
     a, b = norm(sk[1]), norm(sk[2])
     r = sk if (a is sk[1] and b is sk[2]) else ('P', a, b)
-    _norm[id(sk)] = (sk, r)
+    _put(_norm, id(sk), (sk, r))
     return r
 
 
@@ -289,7 +299,7 @@ def shape_of(sk):
     if hit is not None and hit[0] is sk:
         return hit[1]
     r = ('P', shape_of(sk[1]), shape_of(sk[2]))
-    _shape[id(sk)] = (sk, r)
+    _put(_shape, id(sk), (sk, r))
     return r
 
 
