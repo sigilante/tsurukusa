@@ -364,6 +364,24 @@ ed(": SPEC-C ( S c -- G ) SWAP OVER X11 DROP SWAP SGET-BI DROP X13 DROP SEQ END-
    ": SPEC-C ( S c -- G )\n"
    "  SWAP OVER X11 DROP SWAP SGET-BI ROT 0 X18 ROT SH-TRICK REV INST-ALL\n"
    "  G1 LEN X17 DROP SWAP X13 DROP SEQ END-SPEC ;")
+# Diagnostic (OMIX_DIAG=1; not for results): each caller of INST-ALL gets its own copy of
+# the loop (INST-J for MERGE, INST-C for CALL-EMIT), so an outer mix's memo keys name it.
+import os
+if os.environ.get('OMIX_DIAG'):
+    ed(": INST-ALL ( S l -- S ) SWAP STASH-I ROT INST-ALL0 UNSTASH-I ;\n",
+       ": INST-ALL ( S l -- S ) SWAP STASH-I ROT INST-ALL0 UNSTASH-I ;\n"
+       ": INST-J ( S sk -- S v )\n"
+       "  TAG DUP 2 = IF DROP VAL UNPAIR ROT SWAP INST-J ROT SWAP -ROT INST-J ROT MK-P\n"
+       "  ELSE 3 = IF DROP NEWSLOT THEN THEN ;\n"
+       ": INST-ALL0J ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT INST-J APUSH SWAP INST-ALL0J THEN ;\n"
+       ": INST-ALLJ ( S l -- S ) SWAP STASH-I ROT INST-ALL0J UNSTASH-I ;\n"
+       ": INST-C ( S sk -- S v )\n"
+       "  TAG DUP 2 = IF DROP VAL UNPAIR ROT SWAP INST-C ROT SWAP -ROT INST-C ROT MK-P\n"
+       "  ELSE 3 = IF DROP NEWSLOT THEN THEN ;\n"
+       ": INST-ALL0C ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT INST-C APUSH SWAP INST-ALL0C THEN ;\n"
+       ": INST-ALLC ( S l -- S ) SWAP STASH-I ROT INST-ALL0C UNSTASH-I ;\n")
+    ed("NIL X18 X0 DROP SWAP REV INST-ALL DYN- ;", "NIL X18 X0 DROP SWAP REV INST-ALLJ DYN- ;")
+    ed("  SWAP UNPAIR ROT SWAP CODE+ SWAP REV INST-ALL ;", "  SWAP UNPAIR ROT SWAP CODE+ SWAP REV INST-ALLC ;")
 for old, new in E:
     n = src.count(old)
     if n != 1:

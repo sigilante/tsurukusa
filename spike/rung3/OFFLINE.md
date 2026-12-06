@@ -436,3 +436,12 @@ Waiting on Neal's choice.
   instantiated value pushed per turn. INST-ALL has three callers: MERGE (the join of two
   arms, on SHAPES of their outputs), CALL-EMIT (TRICK-S, a static count) and SPEC-C
   (SH-TRICK, a static count); MERGE is the likely one, not yet confirmed. Stopped for Neal.
+- Diagnostic (OMIX_DIAG=1 in mkomix.py: MERGE and CALL-EMIT get their own copies of INST):
+  the growing keys alternate INST (SPEC-C, the driver) and INST-C (CALL-EMIT), 52 each; MERGE
+  never appears. So not the join. The counts both use (the word's ins and outs) come from
+  the word trie, which is wholly static in every SEQ, PASS-LOOP and DRIVE key. What is
+  dynamic is the skeleton each INST gets: the Trick's IF chains (EL-TRICK) build static
+  skeletons per arm, but with MIX_CPS=0 the outer joins the arms right after the chain, and
+  the join generalizes the skeleton to dynamic. Likely reading: the arity split needs the
+  caller's continuation copied per arm (CPS), as Neal's choice assumed, and the CPS=4/64 runs
+  that blew up came before the driver Trick, the input split and STASH-I. Stopped for Neal.
