@@ -445,3 +445,9 @@ Waiting on Neal's choice.
   the join generalizes the skeleton to dynamic. Likely reading: the arity split needs the
   caller's continuation copied per arm (CPS), as Neal's choice assumed, and the CPS=4/64 runs
   that blew up came before the driver Trick, the input split and STASH-I. Stopped for Neal.
+- Neal, 2026-12-07: retry MIX_CPS=4 on top of the driver Trick, the input split and STASH-I
+  (call-free toy).
+- MIX_CPS=4 on top of the three fixes: the same stop (4.1 GB, pass 1, 144 keys at 513 s); INST
+  keys again each one cell deeper (49 ... 56) with a dynamic skeleton. So bounded continuation
+  copying does not keep the split's skeletons static either; CPS is not the missing piece.
+  Stopped for Neal.
