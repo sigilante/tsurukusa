@@ -5,11 +5,19 @@
 \  - no depth counters or refusals (DEPTH+, DD+): bad annotations loop instead.
 \  - frame-local unfolding: a callee sees only its inputs (HIDE, UNHIDE; field 7 holds
 \    the slots of what is held below).
-\  - ( 5 . x ) opaque static: a raw L0 value the subject paired from static parts. UNPAIR
-\    gives two of them; arithmetic and IF use x; joins and shapes trust that it is the
-\    same on every path (the offline rule); placing one in residual code is refused (6).
+\  - ( 5 . e ) opaque static: the subject's static structure (the program it reads) made
+\    by its annotation SRAW, or by PAIR of two such. e is self-describing: a number n is
+\    ( 0 . n ), a pair ( 1 . ( a . b ) ), so RAW= compares two (joins and memo keys, by
+\    value). UNPAIR gives two of them; arithmetic and IF decode numbers (NUMVAL); an opaque
+\    number is placed as a literal, an opaque pair in residual code is refused (6).
 \  - SKEY: SKEY-ID finds the subject's word SKEY (none: id -1, so no read is static); its
-\    id is kept in G (field 9), and M-CALL tests for it.
+\    id is kept in G (field 9, with SNUM's and SRAW's), and M-CALL tests for it.
+\  - SRAW: a call to the subject's word SRAW ( x -- x ) (defined as nothing) makes a wholly
+\    static value opaque (tag 5, encoded: STRIP); others are left as they are.
+\  - SNUM: a call to the subject's word SNUM ( x -- x ) (defined as nothing) makes an
+\    opaque static value (tag 5) an ordinary static number (tag 0), compared at joins and
+\    placed as a literal. The subject calls it where a value from its static structure
+\    becomes a number it computes with (step 5: the toy's literals).
 \  - copies of the list words by binding time, so that an outer mix never reuses a
 \    residual word made for one kind of list for another: APPEND-D, REVONTO-D (slot
 \    numbers), APPEND-S (item lists), APPEND-A, SPLITN-A (the ast), REVONTO-IN (READ-ALL).
@@ -131,21 +139,26 @@
 : MK-P ( a b -- v ) STATIC-T? ROT STATIC-T? ROT * -ROT SWAP PAIR SWAP IF 4 ELSE 2 THEN SWAP PAIR ;
 : MK-D ( s -- v ) 3 SWAP PAIR ;
 : MK-5 ( x -- v ) 5 SWAP PAIR ;
-: RAW? ( t -- f ) DUP 0= SWAP 5 = OR ;
 : NUM-T? ( t -- f ) DUP 2 < SWAP 5 = OR ;
 : TAG ( v -- v t ) G0 ;
 : PTAG? ( t -- f ) DUP 2 = SWAP 4 = OR ;
 : VAL ( v -- x ) UNPAIR NIP ;
+\ omix: opaque values (tag 5): a number's value, and equality of two encodings.
+: NUMVAL ( v -- n ) TAG 5 = IF VAL UNPAIR NIP ELSE VAL THEN ;
+: RAW= ( e1 e2 -- f )
+  UNPAIR ROT UNPAIR ROT PAIR -ROT OVER =
+  IF 0= IF UNPAIR = ELSE UNPAIR UNPAIR ROT UNPAIR ROT RAW= -ROT RAW= * THEN
+  ELSE DROP DROP 0 THEN ;
 : SKEL ( v -- sk )
   TAG DUP 4 = OVER 5 = OR IF DROP ELSE DUP 2 = IF DROP VAL UNPAIR SKEL SWAP SKEL SWAP MK-P
   ELSE 3 = IF DROP 0 MK-D ELSE VAL MK-S THEN THEN THEN ;
 \ As SKEL, but a number computed under dynamic control becomes dynamic.
 : GSKEL ( v -- sk )
-  TAG DUP 4 = IF DROP ELSE DUP 2 = IF DROP VAL UNPAIR GSKEL SWAP GSKEL SWAP MK-P
+  TAG DUP 4 = OVER 5 = OR IF DROP ELSE DUP 2 = IF DROP VAL UNPAIR GSKEL SWAP GSKEL SWAP MK-P
   ELSE 0 = IF ELSE DROP 0 MK-D THEN THEN THEN ;
 : SK= ( a b -- f )
   UNPAIR ROT UNPAIR ROT PAIR -ROT OVER =
-  IF DUP 5 = IF DROP DROP 1 ELSE PTAG? IF UNPAIR UNPAIR ROT UNPAIR ROT SK= -ROT SK= * ELSE UNPAIR = THEN THEN
+  IF DUP 5 = IF DROP UNPAIR RAW= ELSE PTAG? IF UNPAIR UNPAIR ROT UNPAIR ROT SK= -ROT SK= * ELSE UNPAIR = THEN THEN
   ELSE DROP DROP 0 THEN ;
 : BOTHP? ( a b -- a b f ) TAG PTAG? ROT TAG PTAG? ROT * -ROT SWAP ROT ;
 : JOIN-SK ( a b -- sk )
@@ -275,7 +288,7 @@ DEFER PL-ONE ( S v -- S )
   VAL UNPAIR ROT SWAP PEND-PUSH SWAP PL-ONE PEND-POP PL-ONE
   17 PRIM+ RES-DROP RES-DROP FRESH PUSHRES K- ;
 : PL-ONE ( S v -- S )
-  TAG DUP 5 = IF DROP DROP DEAD! 6 SET-ERR
+  TAG DUP 5 = IF DROP VAL UNPAIR SWAP 0= IF MK-S PL-NUM ELSE DROP DEAD! 6 SET-ERR THEN
   ELSE DUP 2 < IF DROP PL-NUM ELSE 3 = IF PL-DYN ELSE PL-PAIR THEN THEN THEN ;
 : PL-LOOP ( S -- S ) G9 NIL? IF DROP ELSE DROP PEND-POP PL-ONE PL-LOOP THEN ;
 : PLACE ( S vals -- S n ) X9 DROP 0 X8 DROP PL-LOOP 0 X8 ;
@@ -292,8 +305,8 @@ DEFER PL-ONE ( S v -- S )
 : L-SWAP ( l -- l ) UNCONS UNCONS ROT SWAP CONS CONS ;
 : L-OVER ( l -- l ) UNCONS UNCONS SWAP DUP ROT CONS ROT SWAP CONS CONS ;
 : L-ROT ( l -- l ) UNCONS UNCONS UNCONS ROT SWAP CONS ROT SWAP CONS CONS ;
-: BOTHRAW? ( a b -- a b f ) TAG RAW? ROT TAG RAW? ROT * -ROT SWAP ROT ;
-: MKP-SUBJ ( a b -- v ) BOTHRAW? IF VAL SWAP VAL SWAP PAIR MK-5 ELSE MK-P THEN ;
+: BOTH5? ( a b -- a b f ) TAG 5 = ROT TAG 5 = ROT * -ROT SWAP ROT ;
+: MKP-SUBJ ( a b -- v ) BOTH5? IF VAL SWAP VAL SWAP PAIR 1 SWAP PAIR MK-5 ELSE MK-P THEN ;
 : L-PAIR ( l -- l ) UNCONS UNCONS -ROT SWAP MKP-SUBJ SWAP CONS ;
 : TAGNUM ( S n -- S v ) SWAP G5 0= 0= ROT SWAP IF MK-C ELSE MK-S THEN ;
 : POP2 ( S -- S xy ) APOP SWAP APOP ROT PAIR ;
@@ -301,14 +314,14 @@ DEFER PL-ONE ( S v -- S )
 : RESID-BIN ( S xy k -- S )
   SWAP UNPAIR S2 SWAP DUP 16 = IF 2 ELSE 1 THEN SWAP 1 SWAP PAIR SWAP PAIR RESID ;
 : COMPUTE ( S xy k -- S )
-  SWAP UNPAIR VAL SWAP VAL SWAP ROT
+  SWAP UNPAIR NUMVAL SWAP NUMVAL SWAP ROT
   DUP 16 = IF DROP /MOD SWAP ROT SWAP TAGNUM APUSH SWAP TAGNUM APUSH
   ELSE ARITH TAGNUM APUSH THEN ;
 : STATIC-BIN ( S xy k -- S )
-  DUP 16 = IF OVER UNPAIR NIP VAL 0= ELSE 0 THEN IF RESID-BIN ELSE COMPUTE THEN ;
+  DUP 16 = IF OVER UNPAIR NIP NUMVAL 0= ELSE 0 THEN IF RESID-BIN ELSE COMPUTE THEN ;
 : M-BIN ( S k -- S ) SWAP POP2 ROT OVER NUMS? NIP IF STATIC-BIN ELSE RESID-BIN THEN ;
 : M-UNPAIR ( S -- S )
-  APOP TAG DUP 5 = IF DROP VAL UNPAIR MK-5 SWAP MK-5 SWAP ROT ROT APUSH SWAP APUSH
+  APOP TAG DUP 5 = IF DROP VAL UNPAIR NIP UNPAIR MK-5 SWAP MK-5 SWAP ROT ROT APUSH SWAP APUSH
   ELSE PTAG? IF VAL UNPAIR ROT ROT APUSH SWAP APUSH ELSE S1 1 18 PAIR 2 PAIR RESID THEN THEN ;
 : M-EMIT ( S -- S ) APOP S1 1 20 PAIR 0 PAIR RESID ;
 : M-KEY ( S -- S ) NIL 1 19 PAIR 1 PAIR RESID ;
@@ -351,9 +364,10 @@ DEFER LIFT1 ( acc v sk -- acc )
 \ The slots under the current word's inputs, in res order.
 : KEEP ( S -- S keep ) BENEATH NIL SWAP VLEAVES* SWAP G7 ROT APPEND-D SWAP G1 ROT FILTER-IN ;
 \ omix: the kept slots stay slot numbers (an outer mix sees a list of numbers of unknown
-\ length, not of tagged values). HOLD adds them to field 7, which LIVE counts, and returns
-\ the old field 7.
-: HOLD ( S keep -- S old7 ) SWAP G7 ROT OVER APPEND-D ROT SWAP X7 DROP SWAP ;
+\ length, not of tagged values). HOLD makes them field 7, which LIVE counts, and returns
+\ the old field 7. keep already holds field 7's slots (KEEP adds them), so field 7 is
+\ replaced, not added to (counted twice, a kept slot looked live and was copied).
+: HOLD ( S keep -- S old7 ) X7 ;
 : GC-HELD ( S keep -- S ) HOLD SWAP GC SWAP X7 DROP ;
 : PLACE-HELD ( S keep vals -- S n ) -ROT HOLD ROT ROT SWAP PLACE ROT ROT SWAP X7 DROP SWAP ;
 \ Place the slots ks (deepest first) and then vals, vals pending meanwhile so that LIVE
@@ -361,12 +375,15 @@ DEFER LIFT1 ( acc v sk -- acc )
 : PL-SLOTS ( S ks -- S ) NIL? IF DROP ELSE UNCONS -ROT MK-D PL-DYN SWAP PL-SLOTS THEN ;
 : PLACE-K ( S ks vals -- S n )
   ROT SWAP X9 DROP 0 X8 DROP SWAP PL-SLOTS G8 SWAP PL-LOOP 0 X8 ROT - ;
+\ PLACE-K with field 7 empty: ks moves the kept slots (field 7's among them) into place.
+: PLACE-K0 ( S ks vals -- S n )
+  PAIR SWAP NIL HOLD ROT SWAP -ROT UNPAIR PLACE-K ROT ROT SWAP X7 DROP SWAP ;
 \ End a body: the residual stack becomes exactly keep (at the bottom, in order) and then
 \ vals; returns how many slots vals took. The ast is left empty.
 : SETTLE ( S keep vals -- S n )
   ROT OVER AST! ROT DUP ROT SWAP GC-HELD NIL AST!
   G1 SWAP -ROT OVER NUMLIST=
-  IF ROT PLACE-HELD ELSE NIL SWAP REVONTO-D ROT PLACE-K THEN ;
+  IF ROT PLACE-HELD ELSE NIL SWAP REVONTO-D ROT PLACE-K0 THEN ;
 
 \ ---- Dynamic IF: fork, specialize each arm with the rest of the body, join ----
 
@@ -449,7 +466,7 @@ DEFER SEQ ( S -- S )
 : PREPEND ( S l -- S ) SWAP 0 X13 ROT SWAP APPEND-S X13 DROP ;
 : WALK ( S arm -- S ) SWAP G6 ROT ROT SWAP PREPEND SEQ SWAP RENUM ;
 : M-IF ( S te -- S )
-  SWAP APOP TAG NUM-T? IF VAL ROT SWAP IF UNPAIR DROP ELSE UNPAIR NIP THEN WALK
+  SWAP APOP TAG NUM-T? IF NUMVAL ROT SWAP IF UNPAIR DROP ELSE UNPAIR NIP THEN WALK
   ELSE ROT DYN-IF THEN ;
 
 \ ---- Calls ----
@@ -544,7 +561,17 @@ DEFER SEQ ( S -- S )
 \ ---- The walk ----
 
 : SG9 ( S -- S v ) 0 X15 G9 ROT ROT X15 DROP SWAP ;
-: M-CALL ( S id -- S ) SWAP SG9 ROT DUP ROT = IF DROP M-SKEY ELSE M-CALL0 THEN ;
+: M-SNUM ( S -- S ) APOP TAG 5 = IF NUMVAL MK-S THEN APUSH ;
+\ The encoding of a wholly static value: a number ( 0 . n ), a pair ( 1 . ( a . b ) ).
+: STRIP ( v -- e )
+  TAG DUP 4 = IF DROP VAL UNPAIR STRIP SWAP STRIP SWAP PAIR 1 SWAP PAIR
+  ELSE 5 = IF VAL ELSE VAL 0 SWAP PAIR THEN THEN ;
+: M-SRAW ( S -- S ) APOP STATIC-T? IF STRIP MK-5 THEN APUSH ;
+\ G field 9: ( SKEY's id . ( SNUM's id . SRAW's id ) ).
+: M-CALL ( S id -- S )
+  SWAP SG9 UNPAIR DROP ROT DUP ROT = IF DROP M-SKEY
+  ELSE SWAP SG9 UNPAIR NIP UNPAIR DROP ROT DUP ROT = IF DROP M-SNUM
+  ELSE SWAP SG9 UNPAIR NIP UNPAIR NIP ROT DUP ROT = IF DROP M-SRAW ELSE M-CALL0 THEN THEN THEN ;
 : STEP ( S item -- S )
   UNPAIR SWAP
   DUP 0 = IF DROP MK-S APUSH
@@ -655,9 +682,14 @@ DEFER SEQ ( S -- S )
   SWAP ROOTMEMO SWAP PAIR ;
 : S-SKEY ( -- l ) 83 75 69 89 S4 ;
 : SKEY-ID ( d -- d id ) S-SKEY FOUND? IF S-SKEY ID-BY-NAME ELSE 4294967295 THEN ;
+: S-SNUM ( -- l ) 83 78 85 77 S4 ;
+: SNUM-ID ( d -- d id ) S-SNUM FOUND? IF S-SNUM ID-BY-NAME ELSE 4294967295 THEN ;
+: S-SRAW ( -- l ) 83 82 65 87 S4 ;
+: SRAW-ID ( d -- d id ) S-SRAW FOUND? IF S-SRAW ID-BY-NAME ELSE 4294967295 THEN ;
+: ANN-IDS ( d -- d ids ) SKEY-ID SWAP SNUM-ID SWAP SRAW-ID ROT SWAP PAIR ROT SWAP PAIR ;
 : MIX-GO ( pts defs A -- )
   SWAP DEFS>TRIE SWAP UNPAIR NIP ROT DUP ROT SWAP CHECK-PTS
-  IF SWAP RESOLVE SWAP SKEY-ID SWAP S-MAIN ID-BY-NAME NIP NIL READ-ALL ROT PAIR MK-G 30 DRIVE PRINT
+  IF SWAP RESOLVE SWAP ANN-IDS SWAP S-MAIN ID-BY-NAME NIP NIL READ-ALL ROT PAIR MK-G 30 DRIVE PRINT
   ELSE ." // error: mix: a specialization point names an unknown word" NL DROP DROP DROP THEN ;
 : MAIN ( -- )
   NIL RD-POINTS

@@ -18,7 +18,10 @@
 : CONS ( l c -- l ) PAIR 1 SWAP PAIR ;
 \ The program ends at ; or at the end of the input (a mix may reach that path).
 : END? ( c -- c f ) DUP 59 = OVER 4294967295 = + ;
-: PROG ( l -- l ) SKEY END? IF DROP ELSE CONS PROG THEN ;
+\ SRAW: the program list is static structure, opaque to omix.fs (the annotation it follows).
+: SRAW ( x -- x ) ;
+\ (on entry, so the empty program is opaque too: one representation for one kind of data)
+: PROG ( l -- l ) SRAW SKEY END? IF DROP ELSE CONS PROG THEN ;
 \ Run the rest (the characters before) first, then this one.
 : RUNP ( n l -- n ) UNPAIR SWAP 0 = IF DROP ELSE UNPAIR -ROT RUNP SWAP OP THEN ;
 : MAIN ( -- ) NIL PROG KEY 48 - READ SWAP RUNP . 10 EMIT ;

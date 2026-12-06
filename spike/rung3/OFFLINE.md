@@ -199,3 +199,75 @@ Neal, 2026-12-06: "Let's start with (b) now."
   the fix copies a kept slot with PAIR/UNPAIR, 88 interactions against the direct 87). Also
   from the Gnome: `check` remade nothing when a reference was stale (now remade unless newer
   than out/omix.iv) and printed "same" even with no program passing (now "k of n").
+
+## Step 5 plan: a second subject, the toy interpreter (2026-12-06)
+
+Neal, 2026-12-06: "We need to climb the ladder with care. I endorse #1 as our next step"
+(a second small subject before rung 3's own test on tsk.fs's interpreter). The subject is
+`toyr.fs` (rung 2's toy interpreter with a reader; step 3 could not self-apply it online).
+
+1. `toyra.fs`, made from `toyr.fs` by `mktoyra.py` (checked edits, as `mkomix.py`): the
+   reader of the program text (`RNUM`, `RP`, `MAIN`'s first key) reads with `SKEY`; `RP`
+   stops at `;` or at the end of the input. n is still read with `KEY`.
+2. First projection (`run-step5.sh first`): `omix.fs` on `toyra.fs` gives `mix.fs`'s residual
+   on `toyr.fs`, for rung 2's toy cases, with the points `CALL EVAL READ`.
+3. Second projection (`run-step5.sh second`): `mix.py(omix.fs, toyra.fs)` with the division;
+   each stop logged here with its cause and fix, as in step 4.
+4. Check (`run-step5.sh check`): the compiler's output against `omix.fs`'s on each case, and
+   the compiled programs against the direct compile (rung 2's `CASE-read.fs`) on n.
+
+## Step 5 log
+
+- 2026-12-06: `toyra.fs` (mktoyra.py) and `run-step5.sh`. First projection: `omix.fs` refused
+  every case with error 6 (tag 5 placed): the toy pushes literals taken from its static
+  program (tag 5), and `omix.fs` cannot tell a raw number from a raw pair. A second problem
+  behind it: the toy's object stack, built by PAIR of raw static values, became tag 5 too,
+  and joins trust tag 5 to be the same on every path, which the toy's computed stack is not.
+- Fix, opacity by annotation only: PAIR is `mix.fs`'s precise pairing (tag 4) unless both
+  parts are already tag 5; the subject marks its static structure with `SRAW ( x -- x )`
+  (STRIP: tags removed, tag 5) and the point where a value from it becomes a number with
+  `SNUM ( x -- x )` (tag 5 to tag 0). micro2a: `SRAW` on PROG's list; toyra: `SRAW` on the
+  reader's stack, `SNUM` where STEP pushes a literal. G field 9 holds the three ids.
+  `run-step4.sh first`: still 340 same, at 739.3M interactions (688.8M before: STRIP walks
+  the program at every character). micro2's `second`/`check` not yet rerun.
+- Toy first projection now: `fib` runs out of memory on the IVM (`omix.fs` has no depth
+  refusals, so a loop runs). A Python trace found `RP` (the reader, word 39) unfolding once
+  per token, which may be its legitimate depth; the trace that would tell (3,000 frames) was
+  run without memcap and took the machine down. Next: the same trace under memcap and
+  gtimeout, with a smaller program first (a case shorter than fib).
+- 2026-12-06 (after the crash; every run since under memcap and gtimeout): the toy's control
+  state was also built fresh (`RUN`'s NIL, tag 4) and compared with the program's (tag 5);
+  `toyra` now marks it with `SRAW` too (one representation for one kind of data). That was
+  not the loop, though. `counter` looped because `GSKEL` (memo keys) turned tag 5 into a
+  dynamic wildcard: every residual `EVAL` had the program dynamic. Fixed (`GSKEL` keeps tag
+  5); `counter` then finishes in ~30M steps (Python interpreter).
+- `fib` still loops: the toy's `CONCAT` recurses on a list whose cell tag is dynamic, the
+  output of a residual `EVAL` whose shape joined `FIB` (one result) with `.` (none). Cause:
+  memo lookup compares keys with `SK=`, which trusts any two tag-5 values to be equal, so
+  `EVAL`'s keys for different callee bodies collide. The trust (step 4's "offline rule") is
+  tolerable at a join, where the values reach one point by different paths; in a memo table,
+  which compares values from different points, it is wrong. Opaque values need a real
+  equality, and L0 cannot tell a pair from a number. Options: (1) a self-describing raw
+  encoding (STRIP writes a number as (0 . n), a pair as (1 . (a . b))), so that a structural
+  RAW= exists and the trust goes away everywhere; (2) a fingerprint (a hash computed by
+  STRIP) compared in place of the value (collisions possible).
+- Neal, 2026-12-06: option (1), "it's cleaner". Opaque payloads are self-describing: STRIP
+  writes a number as (0 . n) and a pair as (1 . (a . b)); PAIR of two opaque values wraps
+  as (1 . ...); UNPAIR unwraps; NUMVAL decodes a number for arithmetic, IF and SNUM;
+  `RAW=` compares two encodings structurally, and SK= uses it for tag 5 (joins and memo
+  keys alike), so there is no trust rule left. An opaque number is placed as a literal; only
+  an opaque pair in residual code is refused (6). micro2: 340 same as `mix.fs`, 742.6M
+  interactions summed. Toy (Python interpreter): `counter` and `fib` both finish.
+- Toy first projection with the encoding: 6 of 8; `evenodd` and `keepjoin` gave residuals
+  that do not compile (`MAIN` leaves 4 items). Cause, step 4b's SETTLE: inside an unfolded
+  callee, field 7 holds the caller's slots held below, and KEEP already includes them; HOLD
+  added keep to field 7, and PLACE-K placed with field 7 still set, so a kept slot that was
+  also held looked live and was copied, not moved. Fix: HOLD replaces field 7 (keep is a
+  superset), and PLACE-K0 places with field 7 empty. Toy first projection: 8 of 8 the same as
+  `mix.fs` byte for byte (1,981.5M interactions summed against 1,962.2M).
+- micro2 again: its compiler generation went past 4 GB (memcap) recursing in PL-ONE on a
+  value whose tag the outer did not know: `PROG` returned the empty program as the plain NIL
+  (tag 4) and any other as opaque (tag 5), and the outer joined them. micro2a now applies
+  SRAW on PROG's entry (one representation for one kind of data). Then: first 340 same
+  (744.5M); second 54 s, 24 passes, 60 memo keys, peak 2.0 GB; check 380 of 380, compiler
+  13,493,001 interactions against omix.fs's 862,575,140.

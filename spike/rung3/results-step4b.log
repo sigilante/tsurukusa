@@ -38,3 +38,10 @@ interactions, summed: compiler 13628281, omix.fs 796464848
 ./run-step4.sh first
 first projection: 340 same as mix.fs, 0 differ
 interactions, summed: omix.fs 688839449, mix.fs 604256641
+
+Step 5's omix.fs (SRAW/SNUM annotations, self-describing opaque values, SETTLE field-7 fix),
+micro2a with SRAW (2026-12-06), all under memcap:
+./run-step4.sh first: 340 same as mix.fs; omix.fs 744464313, mix.fs 604256641
+./run-step4.sh second: exit 0, 54 s, 413154 bytes; pass 24 memo 60 defs 58 changed False bottom False; peak 1989 MB
+./run-step4.sh check: 380 of 380 programs; compiler 13493001, omix.fs 862575140
+./run-step5.sh first: 8 of 8 same as mix.fs's; omix.fs 1981461828, mix.fs 1962152749

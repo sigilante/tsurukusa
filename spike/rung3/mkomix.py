@@ -13,11 +13,19 @@ ed("\\ mix.fs: an online specializer for L0, written in L0 (rung 3, step 2; spik
    "\\  - no depth counters or refusals (DEPTH+, DD+): bad annotations loop instead.\n"
    "\\  - frame-local unfolding: a callee sees only its inputs (HIDE, UNHIDE; field 7 holds\n"
    "\\    the slots of what is held below).\n"
-   "\\  - ( 5 . x ) opaque static: a raw L0 value the subject paired from static parts. UNPAIR\n"
-   "\\    gives two of them; arithmetic and IF use x; joins and shapes trust that it is the\n"
-   "\\    same on every path (the offline rule); placing one in residual code is refused (6).\n"
+   "\\  - ( 5 . e ) opaque static: the subject's static structure (the program it reads) made\n"
+   "\\    by its annotation SRAW, or by PAIR of two such. e is self-describing: a number n is\n"
+   "\\    ( 0 . n ), a pair ( 1 . ( a . b ) ), so RAW= compares two (joins and memo keys, by\n"
+   "\\    value). UNPAIR gives two of them; arithmetic and IF decode numbers (NUMVAL); an opaque\n"
+   "\\    number is placed as a literal, an opaque pair in residual code is refused (6).\n"
    "\\  - SKEY: SKEY-ID finds the subject's word SKEY (none: id -1, so no read is static); its\n"
-   "\\    id is kept in G (field 9), and M-CALL tests for it.\n"
+   "\\    id is kept in G (field 9, with SNUM's and SRAW's), and M-CALL tests for it.\n"
+   "\\  - SRAW: a call to the subject's word SRAW ( x -- x ) (defined as nothing) makes a wholly\n"
+   "\\    static value opaque (tag 5, encoded: STRIP); others are left as they are.\n"
+   "\\  - SNUM: a call to the subject's word SNUM ( x -- x ) (defined as nothing) makes an\n"
+   "\\    opaque static value (tag 5) an ordinary static number (tag 0), compared at joins and\n"
+   "\\    placed as a literal. The subject calls it where a value from its static structure\n"
+   "\\    becomes a number it computes with (step 5: the toy's literals).\n"
    "\\  - copies of the list words by binding time, so that an outer mix never reuses a\n"
    "\\    residual word made for one kind of list for another: APPEND-D, REVONTO-D (slot\n"
    "\\    numbers), APPEND-S (item lists), APPEND-A, SPLITN-A (the ast), REVONTO-IN (READ-ALL).\n"
@@ -32,11 +40,20 @@ ed(": STATIC-T? ( v -- v f ) G0 DUP 0= SWAP 4 = OR ;",
    ": STATIC-T? ( v -- v f ) G0 DUP 0= OVER 4 = OR SWAP 5 = OR ;")
 ed(": MK-D ( s -- v ) 3 SWAP PAIR ;",
    ": MK-D ( s -- v ) 3 SWAP PAIR ;\n: MK-5 ( x -- v ) 5 SWAP PAIR ;\n"
-   ": RAW? ( t -- f ) DUP 0= SWAP 5 = OR ;\n: NUM-T? ( t -- f ) DUP 2 < SWAP 5 = OR ;")
+   ": NUM-T? ( t -- f ) DUP 2 < SWAP 5 = OR ;")
 ed(": SKEL ( v -- sk )\n  TAG DUP 4 = IF DROP",
+   "\\ omix: opaque values (tag 5): a number's value, and equality of two encodings.\n"
+   ": NUMVAL ( v -- n ) TAG 5 = IF VAL UNPAIR NIP ELSE VAL THEN ;\n"
+   ": RAW= ( e1 e2 -- f )\n"
+   "  UNPAIR ROT UNPAIR ROT PAIR -ROT OVER =\n"
+   "  IF 0= IF UNPAIR = ELSE UNPAIR UNPAIR ROT UNPAIR ROT RAW= -ROT RAW= * THEN\n"
+   "  ELSE DROP DROP 0 THEN ;\n"
    ": SKEL ( v -- sk )\n  TAG DUP 4 = OVER 5 = OR IF DROP")
+# memo keys keep opaque static values (step 5: GSKEL made the toy's program dynamic in every key)
+ed(": GSKEL ( v -- sk )\n  TAG DUP 4 = IF DROP",
+   ": GSKEL ( v -- sk )\n  TAG DUP 4 = OVER 5 = OR IF DROP")
 ed("  UNPAIR ROT UNPAIR ROT PAIR -ROT OVER =\n  IF PTAG? IF",
-   "  UNPAIR ROT UNPAIR ROT PAIR -ROT OVER =\n  IF DUP 5 = IF DROP DROP 1 ELSE PTAG? IF")
+   "  UNPAIR ROT UNPAIR ROT PAIR -ROT OVER =\n  IF DUP 5 = IF DROP UNPAIR RAW= ELSE PTAG? IF")
 ed("UNPAIR ROT SK= -ROT SK= * ELSE UNPAIR = THEN\n  ELSE DROP DROP 0 THEN ;",
    "UNPAIR ROT SK= -ROT SK= * ELSE UNPAIR = THEN THEN\n  ELSE DROP DROP 0 THEN ;")
 # counters
@@ -46,17 +63,17 @@ ed(": DEPTH- ( S -- S ) 0 X7 1 - X7 DROP DD- ;", ": DEPTH- ( S -- S ) ;")
 ed(": POS+ ( S -- S ) 0 X10 1 + X10 DROP ;", ": POS+ ( S -- S ) ;")
 # placement
 ed(": PL-ONE ( S v -- S ) TAG DUP 2 < IF DROP PL-NUM ELSE 3 = IF PL-DYN ELSE PL-PAIR THEN THEN ;",
-   ": PL-ONE ( S v -- S )\n  TAG DUP 5 = IF DROP DROP DEAD! 6 SET-ERR\n"
+   ": PL-ONE ( S v -- S )\n  TAG DUP 5 = IF DROP VAL UNPAIR SWAP 0= IF MK-S PL-NUM ELSE DROP DEAD! 6 SET-ERR THEN\n"
    "  ELSE DUP 2 < IF DROP PL-NUM ELSE 3 = IF PL-DYN ELSE PL-PAIR THEN THEN THEN ;")
 # primitives
 ed(": L-PAIR ( l -- l ) UNCONS UNCONS -ROT SWAP MK-P SWAP CONS ;",
-   ": BOTHRAW? ( a b -- a b f ) TAG RAW? ROT TAG RAW? ROT * -ROT SWAP ROT ;\n"
-   ": MKP-SUBJ ( a b -- v ) BOTHRAW? IF VAL SWAP VAL SWAP PAIR MK-5 ELSE MK-P THEN ;\n"
+   ": BOTH5? ( a b -- a b f ) TAG 5 = ROT TAG 5 = ROT * -ROT SWAP ROT ;\n"
+   ": MKP-SUBJ ( a b -- v ) BOTH5? IF VAL SWAP VAL SWAP PAIR 1 SWAP PAIR MK-5 ELSE MK-P THEN ;\n"
    ": L-PAIR ( l -- l ) UNCONS UNCONS -ROT SWAP MKP-SUBJ SWAP CONS ;")
 ed(": NUMS? ( xy -- xy f ) UNPAIR TAG 2 < ROT TAG 2 < ROT * -ROT SWAP PAIR SWAP ;",
    ": NUMS? ( xy -- xy f ) UNPAIR TAG NUM-T? ROT TAG NUM-T? ROT * -ROT SWAP PAIR SWAP ;")
 ed("  APOP TAG PTAG? IF VAL UNPAIR ROT ROT APUSH SWAP APUSH ELSE",
-   "  APOP TAG DUP 5 = IF DROP VAL UNPAIR MK-5 SWAP MK-5 SWAP ROT ROT APUSH SWAP APUSH\n"
+   "  APOP TAG DUP 5 = IF DROP VAL UNPAIR NIP UNPAIR MK-5 SWAP MK-5 SWAP ROT ROT APUSH SWAP APUSH\n"
    "  ELSE PTAG? IF VAL UNPAIR ROT ROT APUSH SWAP APUSH ELSE")
 ed("S1 1 18 PAIR 2 PAIR RESID THEN ;", "S1 1 18 PAIR 2 PAIR RESID THEN THEN ;")
 ed(": M-KEY ( S -- S )\n  0 X3 NIL? IF X3 DROP NIL 1 19 PAIR 1 PAIR RESID\n"
@@ -66,12 +83,24 @@ ed(": M-KEY ( S -- S )\n  0 X3 NIL? IF X3 DROP NIL 1 19 PAIR 1 PAIR RESID\n"
    ": M-SKEY ( S -- S )\n  0 X3 NIL? IF X3 DROP 4294967295 MK-S APUSH\n"
    "  ELSE UNCONS SWAP MK-S -ROT X3 DROP SWAP APUSH THEN ;")
 # IF
-ed("  SWAP APOP TAG 2 < IF VAL ROT SWAP", "  SWAP APOP TAG NUM-T? IF VAL ROT SWAP")
+ed("  SWAP APOP TAG 2 < IF VAL ROT SWAP", "  SWAP APOP TAG NUM-T? IF NUMVAL ROT SWAP")
+ed("  SWAP UNPAIR VAL SWAP VAL SWAP ROT\n  DUP 16 =", "  SWAP UNPAIR NUMVAL SWAP NUMVAL SWAP ROT\n  DUP 16 =")
+ed("  DUP 16 = IF OVER UNPAIR NIP VAL 0= ELSE 0 THEN IF RESID-BIN", "  DUP 16 = IF OVER UNPAIR NIP NUMVAL 0= ELSE 0 THEN IF RESID-BIN")
 # calls
 ed(": M-CALL ( S id -- S )", ": M-CALL0 ( S id -- S )")
 ed(": STEP ( S item -- S )",
    ": SG9 ( S -- S v ) 0 X15 G9 ROT ROT X15 DROP SWAP ;\n"
-   ": M-CALL ( S id -- S ) SWAP SG9 ROT DUP ROT = IF DROP M-SKEY ELSE M-CALL0 THEN ;\n"
+   ": M-SNUM ( S -- S ) APOP TAG 5 = IF NUMVAL MK-S THEN APUSH ;\n"
+   "\\ The encoding of a wholly static value: a number ( 0 . n ), a pair ( 1 . ( a . b ) ).\n"
+   ": STRIP ( v -- e )\n"
+   "  TAG DUP 4 = IF DROP VAL UNPAIR STRIP SWAP STRIP SWAP PAIR 1 SWAP PAIR\n"
+   "  ELSE 5 = IF VAL ELSE VAL 0 SWAP PAIR THEN THEN ;\n"
+   ": M-SRAW ( S -- S ) APOP STATIC-T? IF STRIP MK-5 THEN APUSH ;\n"
+   "\\ G field 9: ( SKEY's id . ( SNUM's id . SRAW's id ) ).\n"
+   ": M-CALL ( S id -- S )\n"
+   "  SWAP SG9 UNPAIR DROP ROT DUP ROT = IF DROP M-SKEY\n"
+   "  ELSE SWAP SG9 UNPAIR NIP UNPAIR DROP ROT DUP ROT = IF DROP M-SNUM\n"
+   "  ELSE SWAP SG9 UNPAIR NIP UNPAIR NIP ROT DUP ROT = IF DROP M-SRAW ELSE M-CALL0 THEN THEN THEN ;\n"
    ": STEP ( S item -- S )")
 # errors
 ed("  ELSE 4 = IF .\" no fixpoint after 30 passes\"\n"
@@ -87,9 +116,14 @@ ed(": MK-G ( defs ids mid inp -- G )\n  0 0 PAIR PAIR",
 ed(": MIX-GO ( pts defs A -- )",
    ": S-SKEY ( -- l ) 83 75 69 89 S4 ;\n"
    ": SKEY-ID ( d -- d id ) S-SKEY FOUND? IF S-SKEY ID-BY-NAME ELSE 4294967295 THEN ;\n"
+   ": S-SNUM ( -- l ) 83 78 85 77 S4 ;\n"
+   ": SNUM-ID ( d -- d id ) S-SNUM FOUND? IF S-SNUM ID-BY-NAME ELSE 4294967295 THEN ;\n"
+   ": S-SRAW ( -- l ) 83 82 65 87 S4 ;\n"
+   ": SRAW-ID ( d -- d id ) S-SRAW FOUND? IF S-SRAW ID-BY-NAME ELSE 4294967295 THEN ;\n"
+   ": ANN-IDS ( d -- d ids ) SKEY-ID SWAP SNUM-ID SWAP SRAW-ID ROT SWAP PAIR ROT SWAP PAIR ;\n"
    ": MIX-GO ( pts defs A -- )")
 ed("  IF SWAP RESOLVE SWAP S-MAIN ID-BY-NAME NIP NIL READ-ALL MK-G 30 DRIVE PRINT",
-   "  IF SWAP RESOLVE SWAP SKEY-ID SWAP S-MAIN ID-BY-NAME NIP NIL READ-ALL ROT PAIR MK-G 30 DRIVE PRINT")
+   "  IF SWAP RESOLVE SWAP ANN-IDS SWAP S-MAIN ID-BY-NAME NIP NIL READ-ALL ROT PAIR MK-G 30 DRIVE PRINT")
 
 # frame-local unfolding (the Poet's idea 3; OFFLINE.md): the callee sees only its inputs
 ed("  NIL NIL NIL NIL 0 0 0 0 0 NIL 0 0 0 NIL NIL 0 0 0 NIL 0 0\n",
@@ -144,9 +178,10 @@ ed(": KD ( l -- l ) NIL? IF ELSE UNCONS SWAP MK-D SWAP KD CONS THEN ;\n"
    "  ELSE UNPAIR SWAP DUP LEN -ROT REV KD SWAP APPEND ROT NIL X0 DROP SWAP PLACE ROT - THEN\n"
    "  SWAP NIL X0 DROP SWAP ;",
    "\\ omix: the kept slots stay slot numbers (an outer mix sees a list of numbers of unknown\n"
-   "\\ length, not of tagged values). HOLD adds them to field 7, which LIVE counts, and returns\n"
-   "\\ the old field 7.\n"
-   ": HOLD ( S keep -- S old7 ) SWAP G7 ROT OVER APPEND-D ROT SWAP X7 DROP SWAP ;\n"
+   "\\ length, not of tagged values). HOLD makes them field 7, which LIVE counts, and returns\n"
+   "\\ the old field 7. keep already holds field 7's slots (KEEP adds them), so field 7 is\n"
+   "\\ replaced, not added to (counted twice, a kept slot looked live and was copied).\n"
+   ": HOLD ( S keep -- S old7 ) X7 ;\n"
    ": GC-HELD ( S keep -- S ) HOLD SWAP GC SWAP X7 DROP ;\n"
    ": PLACE-HELD ( S keep vals -- S n ) -ROT HOLD ROT ROT SWAP PLACE ROT ROT SWAP X7 DROP SWAP ;\n"
    "\\ Place the slots ks (deepest first) and then vals, vals pending meanwhile so that LIVE\n"
@@ -154,12 +189,15 @@ ed(": KD ( l -- l ) NIL? IF ELSE UNCONS SWAP MK-D SWAP KD CONS THEN ;\n"
    ": PL-SLOTS ( S ks -- S ) NIL? IF DROP ELSE UNCONS -ROT MK-D PL-DYN SWAP PL-SLOTS THEN ;\n"
    ": PLACE-K ( S ks vals -- S n )\n"
    "  ROT SWAP X9 DROP 0 X8 DROP SWAP PL-SLOTS G8 SWAP PL-LOOP 0 X8 ROT - ;\n"
+   "\\ PLACE-K with field 7 empty: ks moves the kept slots (field 7's among them) into place.\n"
+   ": PLACE-K0 ( S ks vals -- S n )\n"
+   "  PAIR SWAP NIL HOLD ROT SWAP -ROT UNPAIR PLACE-K ROT ROT SWAP X7 DROP SWAP ;\n"
    "\\ End a body: the residual stack becomes exactly keep (at the bottom, in order) and then\n"
    "\\ vals; returns how many slots vals took. The ast is left empty.\n"
    ": SETTLE ( S keep vals -- S n )\n"
    "  ROT OVER AST! ROT DUP ROT SWAP GC-HELD NIL AST!\n"
    "  G1 SWAP -ROT OVER NUMLIST=\n"
-   "  IF ROT PLACE-HELD ELSE NIL SWAP REVONTO-D ROT PLACE-K THEN ;")
+   "  IF ROT PLACE-HELD ELSE NIL SWAP REVONTO-D ROT PLACE-K0 THEN ;")
 # The rolls and picks write only code, so they take the code list, not the whole state: an
 # outer mix's division then names one list (ROLL-C:0, PICK-C:0), and the rest of the state
 # does not enter their memo keys (step 4b: 63 of 105 keys were ROLL-T and PICK-T).
