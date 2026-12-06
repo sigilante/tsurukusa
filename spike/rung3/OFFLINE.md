@@ -349,3 +349,28 @@ Neal, 2026-12-06: "We need to climb the ladder with care. I endorse #1 as our ne
 - MIX_CPS=4 with SEQ:0.2: killed at 4 GB, still in pass 1 (SEQ 83, INST 33). Fewer keys,
   same stop. Pausing the division-by-division climb here to rethink the strategy (Neal,
   2026-12-07: "If it gets stuck then we need to pause and think carefully").
+
+## Strategy review (2026-12-07)
+
+After three stalled runs (MIX_CPS 64 and 4, SEQ:0.2). The record of stops: pass 3 (TAKE-N,
+before STASH); pass 8-9 and still growing (after STASH, INST-ALL); pass 1 (arity split with
+MIX_CPS). So the newest mechanism made the outer stop earlier, not later.
+
+The Poet: every fix changes how the inner decides, none moves where it decides; the ladder's
+"offline, binding times annotated in advance" has been followed on top of an inner that
+still decides online. Ideas: (1) a BTA over omix.fs to compute the division (and to show
+whether an online inner can be self-applied here at all); (2) a truly offline inner, a
+two-level interpreter following hand annotations on toyra, prototyped in Python first;
+(3) omix as a one-point specializer plus a dynamic worklist driver; (4) residual calls
+shaped by the declared effect only, all outputs dynamic; (5) bisect the subject (no CALL;
+fixed-arity CALL; full); (6) a hand-written cogen (breaks rung 3's letter); (7) type
+specialization; (8) a hint-driven tracing inner.
+
+The Hobbit: run 5 first (a toy without CALL tells call shapes from the stack in general),
+then 4 as a flag (the baseline the arity split must beat); hold 2 for the case that the
+stack, not calls, is the cause; cut 1 (the census and the annotations already give its
+answer), 3 (a rewrite before the cause is known), 6 (drops the self-application that is the
+point of rung 3), 7 and 8 (no concrete case). Back the arity split and CPS out if they do
+not converge on the smaller subject, rather than raising MIX_CPS.
+
+Waiting on Neal's choice.
