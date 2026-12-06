@@ -300,3 +300,25 @@ Neal, 2026-12-06: "We need to climb the ladder with care. I endorse #1 as our ne
   PL-ONE:1): PL-ONE keys 349 -> 26; 149 keys at pass 8 when the 30 min cap hit, peak 3.1 GB;
   now INST (92, the same story; INST-ALL stashed next) and SEQ (87: items, ast and G's memo
   and defs vary, the inner's own bookkeeping).
+- 2026-12-07. INST-ALL stashed too: INST keys 92 -> 34; at pass 9, 304 keys, still growing
+  (SEQ 80; the run sat paused while the machine slept). mix.py: the caches bounded
+  (MIX_CACHE_MAX; rung 2 regressions pass, 141 residuals byte-identical), and MIX_DIV entries
+  may name a path, WORD:i.f.g (field g of field f of argument i).
+- Division SEQ:0.15.0,SEQ:0.15.1 (the inner's memo table and defs dynamic in SEQ's keys):
+  killed at 4 GB in pass 2 (115 keys). With MLOOK, MSH, MKEY, MSET and SK= divided as well,
+  grow.py stops in REVONTO under CALL-EMIT: the shapes of a residual call's outputs come from
+  the memo table, so once the table is dynamic, so are the shapes, and after any residual
+  call the inner's whole abstract stack is dynamic. The core tension of an online inner under
+  self-application: it decides shapes by a table that a compiler fills only at its own run
+  time. Consulting the Poet before choosing.
+- The Poet (2026-12-07): the hidden premise is that one table gives a residual call both its
+  name and its shape, so the shape is as dynamic as the name. Cheapest test first: a census
+  of shapes. From the first-projection residuals: one residual word per object word, with
+  that word's stack effect, ( x -- x ), ( x -- ), ( x x -- ), ( x x x -- x x x ) across the 8
+  cases. So shapes are dynamic in fact (they are the object program's stack effects) but drawn
+  from a small set: counts of dynamic items. Candidates: the Trick on a bounded arity (case on
+  the count, 0..k, all-dynamic fallback); one calling convention (the object stack as one
+  residual value, losing static values across calls); declared stack effects. Separately:
+  names and defs out of G (content-addressed names), which removes key growth at no cost in
+  precision but changes the residuals' names. micro2 after STASH and the cache bound: second
+  51 keys (60 before), peak 292 MB (2.0 GB before); check 380 of 380.

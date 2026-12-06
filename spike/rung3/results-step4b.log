@@ -45,3 +45,9 @@ micro2a with SRAW (2026-12-06), all under memcap:
 ./run-step4.sh second: exit 0, 54 s, 413154 bytes; pass 24 memo 60 defs 58 changed False bottom False; peak 1989 MB
 ./run-step4.sh check: 380 of 380 programs; compiler 13493001, omix.fs 862575140
 ./run-step5.sh first: 8 of 8 same as mix.fs's; omix.fs 1981461828, mix.fs 1962152749
+
+2026-12-07, omix.fs with STASH (placement/GC/INST-ALL), mix.py with bounded caches and DIV paths:
+./run-step5.sh first: 8 of 8 same as mix.fs's; omix.fs 2050800457, mix.fs 1962152749
+./run-step4.sh first: 340 same as mix.fs; omix.fs 1074921549 (744464313 before STASH)
+./run-step4.sh second: pass 24 memo 51 defs 49 changed False bottom False; peak 292 MB (1989 before)
+./run-step4.sh check: 380 of 380 programs; compiler 13199337, omix.fs 1263944046
