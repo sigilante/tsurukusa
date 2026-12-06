@@ -427,3 +427,12 @@ Waiting on Neal's choice.
   restarts slow as memory fills). The keys are small (7.7 KB on average, 1.5 MB in all), so the 4
   GB is mix.py's own state (its caches, bounded at 200,000 entries, and the residual defs),
   not the key set. Not yet known: whether the set is finite. Stopped for Neal.
+- Neal, 2026-12-07: find whether the keys are finite. Rerun with MIX_CACHE_MAX=20000 and a
+  60-minute cap.
+- Caches at 20,000: the same stop (4.1 GB, 195 keys, 549 s), so not the caches. The set is not
+  finite: the last 24 new keys are all INST, each with S's ast (field 0) a static spine one
+  cell longer than the last (24, 25, ... 49 cells over nil) and the skeleton argument wholly
+  dynamic. So the outer unrolls an INST-ALL0 loop over a list of unknown length, one
+  instantiated value pushed per turn. INST-ALL has three callers: MERGE (the join of two
+  arms, on SHAPES of their outputs), CALL-EMIT (TRICK-S, a static count) and SPEC-C
+  (SH-TRICK, a static count); MERGE is the likely one, not yet confirmed. Stopped for Neal.
