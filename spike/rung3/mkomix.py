@@ -216,6 +216,43 @@ ed(": PICK-T ( S d -- S )\n"
    "  DUP 0= IF DROP 6 CPRIM ELSE DUP 1 = IF DROP 9 CPRIM\n"
    "  ELSE 1 - SWAP 17 CPRIM SWAP PICK-C 8 CPRIM 18 CPRIM 10 CPRIM THEN THEN ;\n"
    ": PICK-T ( S d -- S ) SWAP 0 X2 ROT PICK-C X2 DROP ;")
+# Binding-time improvement (step 5): placement and GC read only the slot bookkeeping of S
+# (fields 0, 1, 2, 4, 6, 7, 8, 9) and G's error field. Each loop runs on S with the other
+# fields swapped for constants (STASH), so an outer mix's memo keys for these loops do not
+# carry the body being walked (13), the word (11) or the globals (15): on the toy's second
+# projection 349 of 791 keys were PL-ONE, differing in those fields alone. G's stand-in is
+# a record whose err (field 8) is 0; UNSTASH copies an error set there to the real G.
+FIELDS = [3, 5, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+def stash(i):
+    return ('G-STUB' if i == 15 else '0') + f' X{i} ROT CONS SWAP'
+def unstash(i):
+    if i == 15:
+        return 'SWAP UNCONS -ROT X15 G8 NIP DUP IF SET-ERR ELSE DROP THEN'
+    return f'SWAP UNCONS -ROT X{i} DROP'
+ed(": GC ( S -- S ) LIVE",
+   "\\ STASH / UNSTASH: see mkomix.py (binding-time improvement for placement and GC).\n"
+   ": G-STUB ( -- g ) 0 0 0 0 0 0 0 0 0 0 PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR ;\n"
+   ": STASH ( S -- k S ) NIL SWAP " + ' '.join(stash(i) for i in FIELDS) + " ;\n"
+   ": UNSTASH ( k S -- S ) " + ' '.join(unstash(i) for i in reversed(FIELDS)) + " SWAP DROP ;\n"
+   ": GC0 ( S -- S ) LIVE")
+ed("ROLL 7 PRIM+ RES-DROP NIP GC ELSE DROP DROP THEN ;",
+   "ROLL 7 PRIM+ RES-DROP NIP GC0 ELSE DROP DROP THEN ;\n"
+   ": GC ( S -- S ) STASH GC0 UNSTASH ;")
+ed(": GC-L ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT DROP-SLOT? SWAP GC-L THEN ;",
+   ": GC-L0 ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT DROP-SLOT? SWAP GC-L0 THEN ;\n"
+   ": GC-L ( S l -- S ) SWAP STASH ROT GC-L0 UNSTASH ;")
+ed(": CONSUME ( S n -- S ) DUP 0= IF DROP ELSE 1 - SWAP RES-DROP SWAP CONSUME THEN ;",
+   ": CONSUME0 ( S n -- S ) DUP 0= IF DROP ELSE 1 - SWAP RES-DROP SWAP CONSUME0 THEN ;\n"
+   ": CONSUME ( S n -- S ) SWAP STASH ROT CONSUME0 UNSTASH ;")
+ed(": PL-LOOP ( S -- S ) G9 NIL? IF DROP ELSE DROP PEND-POP PL-ONE PL-LOOP THEN ;",
+   ": PL-LOOP0 ( S -- S ) G9 NIL? IF DROP ELSE DROP PEND-POP PL-ONE PL-LOOP0 THEN ;\n"
+   ": PL-LOOP ( S -- S ) STASH PL-LOOP0 UNSTASH ;")
+ed(": PL-SLOTS ( S ks -- S ) NIL? IF DROP ELSE UNCONS -ROT MK-D PL-DYN SWAP PL-SLOTS THEN ;",
+   ": PL-SLOTS0 ( S ks -- S ) NIL? IF DROP ELSE UNCONS -ROT MK-D PL-DYN SWAP PL-SLOTS0 THEN ;\n"
+   ": PL-SLOTS ( S ks -- S ) SWAP STASH ROT PL-SLOTS0 UNSTASH ;")
+ed(": INST-ALL ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT INST APUSH SWAP INST-ALL THEN ;",
+   ": INST-ALL0 ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT INST APUSH SWAP INST-ALL0 THEN ;\n"
+   ": INST-ALL ( S l -- S ) SWAP STASH ROT INST-ALL0 UNSTASH ;")
 for old, new in E:
     n = src.count(old)
     if n != 1:

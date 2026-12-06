@@ -271,3 +271,32 @@ Neal, 2026-12-06: "We need to climb the ladder with care. I endorse #1 as our ne
   SRAW on PROG's entry (one representation for one kind of data). Then: first 340 same
   (744.5M); second 54 s, 24 passes, 60 memo keys, peak 2.0 GB; check 380 of 380, compiler
   13,493,001 interactions against omix.fs's 862,575,140.
+- Toy second projection (memcap, 4 GB): killed at 4.4 GB in pass 3, about 2 min in. With
+  `diag/grow.py` refusing early (GROWTH=60, new env override): the inner unfolds the toy's
+  `TAKE-N` (word 26; the DEFER of EVAL is word 28) level after level under dynamic control.
+  `TAKE-N` recurses on a callee's `ins`, a number from the program, so dynamic to the outer,
+  and moves items off the toy's object stack, a list of inner values whose length the program
+  decides: the recursive partially static type of option (c), met on the toy before tsk.fs.
+  The ast, slot list, residual code and held slots all differ between levels, so no repeat.
+  With MIX_GEN_STRUCT=20: pass 5 (54 memo keys), then killed at 4 GB at 188 s. Stopped here
+  to decide with Neal.
+- Neal, 2026-12-06: approach (2), divisions on omix's own dispatch words. First, memory: a
+  rerun with mix.py's identity caches (`_skel`, `_norm`, `_shape`) cleared periodically held
+  at 2.4 GB peak through 8 passes and 128M calls (an hour, then the time cap), against the
+  kill at 4 GB in 3 minutes before. The caches keep every value they have seen alive; mix.py
+  now clears each at MIX_CACHE_MAX entries (default 200,000). But the run did not converge:
+  341 memo keys by pass 8, 186 of them PL-ONE (one per value shape placed), then CONSUME (39),
+  GC-L (38) and SEQ (18). Next: `PL-ONE:1` in the division, so that placement of a value the
+  outer cannot see becomes one residual routine.
+- `PL-ONE:1` alone made it worse (791 keys by pass 5, 349 PL-ONE): the PL-ONE keys differed
+  not in the value but in S's static fields that placement never reads: ast (0), pending (9),
+  wid (11), items (13, up to 193 nodes) and G (15, up to 1,722). The outer made one PL-ONE
+  per static context. Fix, a binding-time improvement in the inner rather than a division:
+  STASH swaps the fields placement and GC do not read (3, 5, 10-19) for constants around the
+  loops PL-LOOP, PL-SLOTS, GC, GC-L, CONSUME and INST-ALL, and UNSTASH puts them back (G's
+  stand-in is a record with err 0; an error set there is copied to the real G). First
+  projections unchanged: toy 8 of 8 (2,049.4M interactions), micro2 340 of 340 (1,074.9M,
+  up from 744.5M: STASH runs at every placement). Toy second projection (GEN_STRUCT=20, no
+  PL-ONE:1): PL-ONE keys 349 -> 26; 149 keys at pass 8 when the 30 min cap hit, peak 3.1 GB;
+  now INST (92, the same story; INST-ALL stashed next) and SEQ (87: items, ast and G's memo
+  and defs vary, the inner's own bookkeeping).

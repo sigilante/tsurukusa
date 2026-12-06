@@ -6,6 +6,7 @@ import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'rung2'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mix as M
+M.GROWTH = int(os.environ.get('GROWTH', M.GROWTH))   # refuse sooner (step 5: memory ran out first)
 from keys import fields, summ
 def where(a, b, path=''):
     """The first place a and b differ, with what each has there."""
@@ -39,6 +40,7 @@ class G(M.Mix):
                 for u in ks[-4:]:
                     print('   other args:', [summ(x)[:200] for x in u[1][1:]], file=sys.stderr)
                 same = [u for u in ks[:-1] if fields(u[1][0], 20)[13] == last[13]]
+                print('  innermost: wid (field 11)', summ(last[11]), ' items (field 13)', summ(last[13])[:200], file=sys.stderr)
                 if os.environ.get('SHOW13'):
                     for u in ks[-12:]:
                         print('   13:', repr(fields(u[1][0], 20)[13])[:300], file=sys.stderr)

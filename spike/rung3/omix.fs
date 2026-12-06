@@ -266,15 +266,22 @@
 : FIRST-DEAD ( live res -- live d f )
   NIL? IF DROP 0 0
   ELSE UNCONS -ROT OVER COUNT NIP 0= IF NIP 0 1 ELSE SWAP FIRST-DEAD SWAP 1 + SWAP THEN THEN ;
-: GC ( S -- S ) LIVE SWAP G1 ROT SWAP FIRST-DEAD IF ROT SWAP ROLL 7 PRIM+ RES-DROP NIP GC ELSE DROP DROP THEN ;
+\ STASH / UNSTASH: see mkomix.py (binding-time improvement for placement and GC).
+: G-STUB ( -- g ) 0 0 0 0 0 0 0 0 0 0 PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR ;
+: STASH ( S -- k S ) NIL SWAP 0 X3 ROT CONS SWAP 0 X5 ROT CONS SWAP 0 X10 ROT CONS SWAP 0 X11 ROT CONS SWAP 0 X12 ROT CONS SWAP 0 X13 ROT CONS SWAP 0 X14 ROT CONS SWAP G-STUB X15 ROT CONS SWAP 0 X16 ROT CONS SWAP 0 X17 ROT CONS SWAP 0 X18 ROT CONS SWAP 0 X19 ROT CONS SWAP ;
+: UNSTASH ( k S -- S ) SWAP UNCONS -ROT X19 DROP SWAP UNCONS -ROT X18 DROP SWAP UNCONS -ROT X17 DROP SWAP UNCONS -ROT X16 DROP SWAP UNCONS -ROT X15 G8 NIP DUP IF SET-ERR ELSE DROP THEN SWAP UNCONS -ROT X14 DROP SWAP UNCONS -ROT X13 DROP SWAP UNCONS -ROT X12 DROP SWAP UNCONS -ROT X11 DROP SWAP UNCONS -ROT X10 DROP SWAP UNCONS -ROT X5 DROP SWAP UNCONS -ROT X3 DROP SWAP DROP ;
+: GC0 ( S -- S ) LIVE SWAP G1 ROT SWAP FIRST-DEAD IF ROT SWAP ROLL 7 PRIM+ RES-DROP NIP GC0 ELSE DROP DROP THEN ;
+: GC ( S -- S ) STASH GC0 UNSTASH ;
 : DROP-SLOT? ( S s -- S )
   SWAP LIVE ROT SWAP COUNT 0= IF SWAP G1 ROT SWAP DEPTH-OF NIP ROLL 7 PRIM+ RES-DROP ELSE DROP THEN ;
 \ After DROP: only the dropped value's slots can have become dead. (An operation frees none:
 \ PLACE moves a slot only if nothing else wants it, and the operation consumes it. So the
 \ full GC, which costs the residual stack's size times the live slots', runs only at forks
 \ and at the end of a body.)
-: GC-L ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT DROP-SLOT? SWAP GC-L THEN ;
-: CONSUME ( S n -- S ) DUP 0= IF DROP ELSE 1 - SWAP RES-DROP SWAP CONSUME THEN ;
+: GC-L0 ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT DROP-SLOT? SWAP GC-L0 THEN ;
+: GC-L ( S l -- S ) SWAP STASH ROT GC-L0 UNSTASH ;
+: CONSUME0 ( S n -- S ) DUP 0= IF DROP ELSE 1 - SWAP RES-DROP SWAP CONSUME0 THEN ;
+: CONSUME ( S n -- S ) SWAP STASH ROT CONSUME0 UNSTASH ;
 
 \ PLACE: put values on top of the residual stack, the first deepest; returns how many slots.
 \ A number is a literal; a dynamic slot is rolled up, or copied if it is still wanted; a pair
@@ -290,7 +297,8 @@ DEFER PL-ONE ( S v -- S )
 : PL-ONE ( S v -- S )
   TAG DUP 5 = IF DROP VAL UNPAIR SWAP 0= IF MK-S PL-NUM ELSE DROP DEAD! 6 SET-ERR THEN
   ELSE DUP 2 < IF DROP PL-NUM ELSE 3 = IF PL-DYN ELSE PL-PAIR THEN THEN THEN ;
-: PL-LOOP ( S -- S ) G9 NIL? IF DROP ELSE DROP PEND-POP PL-ONE PL-LOOP THEN ;
+: PL-LOOP0 ( S -- S ) G9 NIL? IF DROP ELSE DROP PEND-POP PL-ONE PL-LOOP0 THEN ;
+: PL-LOOP ( S -- S ) STASH PL-LOOP0 UNSTASH ;
 : PLACE ( S vals -- S n ) X9 DROP 0 X8 DROP PL-LOOP 0 X8 ;
 
 \ A residual operation: place the operands, write the token, push nout new dynamic results.
@@ -357,7 +365,8 @@ DEFER LIFT1 ( acc v sk -- acc )
 : INST ( S sk -- S v )
   TAG DUP 2 = IF DROP VAL UNPAIR ROT SWAP INST ROT SWAP -ROT INST ROT MK-P
   ELSE 3 = IF DROP NEWSLOT THEN THEN ;
-: INST-ALL ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT INST APUSH SWAP INST-ALL THEN ;
+: INST-ALL0 ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT INST APUSH SWAP INST-ALL0 THEN ;
+: INST-ALL ( S l -- S ) SWAP STASH ROT INST-ALL0 UNSTASH ;
 \ The ast below the current word's inputs, and the current word's outputs above it.
 : BENEATH ( S -- S l ) G0 DUP LEN ROT G12 ROT SWAP - ROT SWAP DROPN ;
 : AOUTS ( S -- S l ) G0 DUP LEN ROT G12 ROT SWAP - ROT SWAP TAKEN ;
@@ -372,7 +381,8 @@ DEFER LIFT1 ( acc v sk -- acc )
 : PLACE-HELD ( S keep vals -- S n ) -ROT HOLD ROT ROT SWAP PLACE ROT ROT SWAP X7 DROP SWAP ;
 \ Place the slots ks (deepest first) and then vals, vals pending meanwhile so that LIVE
 \ counts their slots; returns how many slots vals took.
-: PL-SLOTS ( S ks -- S ) NIL? IF DROP ELSE UNCONS -ROT MK-D PL-DYN SWAP PL-SLOTS THEN ;
+: PL-SLOTS0 ( S ks -- S ) NIL? IF DROP ELSE UNCONS -ROT MK-D PL-DYN SWAP PL-SLOTS0 THEN ;
+: PL-SLOTS ( S ks -- S ) SWAP STASH ROT PL-SLOTS0 UNSTASH ;
 : PLACE-K ( S ks vals -- S n )
   ROT SWAP X9 DROP 0 X8 DROP SWAP PL-SLOTS G8 SWAP PL-LOOP 0 X8 ROT - ;
 \ PLACE-K with field 7 empty: ks moves the kept slots (field 7's among them) into place.
