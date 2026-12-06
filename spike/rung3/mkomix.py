@@ -223,6 +223,9 @@ ed(": PICK-T ( S d -- S )\n"
 # projection 349 of 791 keys were PL-ONE, differing in those fields alone. G's stand-in is
 # a record whose err (field 8) is 0; UNSTASH copies an error set there to the real G.
 FIELDS = [3, 5, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+# INST-ALL reads only fresh (6) and res (1) and pushes on the ast (0); it hides the residual
+# code (2), dead (4), held (7), placed (8) and pending (9) too (step 5: INST's keys varied in them).
+FIELDS_I = sorted(FIELDS + [2, 4, 7, 8, 9])
 def stash(i):
     return ('G-STUB' if i == 15 else '0') + f' X{i} ROT CONS SWAP'
 def unstash(i):
@@ -234,6 +237,8 @@ ed(": GC ( S -- S ) LIVE",
    ": G-STUB ( -- g ) 0 0 0 0 0 0 0 0 0 0 PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR ;\n"
    ": STASH ( S -- k S ) NIL SWAP " + ' '.join(stash(i) for i in FIELDS) + " ;\n"
    ": UNSTASH ( k S -- S ) " + ' '.join(unstash(i) for i in reversed(FIELDS)) + " SWAP DROP ;\n"
+   ": STASH-I ( S -- k S ) NIL SWAP " + ' '.join(stash(i) for i in FIELDS_I) + " ;\n"
+   ": UNSTASH-I ( k S -- S ) " + ' '.join(unstash(i) for i in reversed(FIELDS_I)) + " SWAP DROP ;\n"
    ": GC0 ( S -- S ) LIVE")
 ed("ROLL 7 PRIM+ RES-DROP NIP GC ELSE DROP DROP THEN ;",
    "ROLL 7 PRIM+ RES-DROP NIP GC0 ELSE DROP DROP THEN ;\n"
@@ -252,7 +257,7 @@ ed(": PL-SLOTS ( S ks -- S ) NIL? IF DROP ELSE UNCONS -ROT MK-D PL-DYN SWAP PL-S
    ": PL-SLOTS ( S ks -- S ) SWAP STASH ROT PL-SLOTS0 UNSTASH ;")
 ed(": INST-ALL ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT INST APUSH SWAP INST-ALL THEN ;",
    ": INST-ALL0 ( S l -- S ) NIL? IF DROP ELSE UNCONS -ROT INST APUSH SWAP INST-ALL0 THEN ;\n"
-   ": INST-ALL ( S l -- S ) SWAP STASH ROT INST-ALL0 UNSTASH ;")
+   ": INST-ALL ( S l -- S ) SWAP STASH-I ROT INST-ALL0 UNSTASH-I ;")
 # Step 5, arity-only case split (Neal, 2026-12-07; needs MIX_CPS in the outer). A residual
 # word's recorded output shapes are generalized to a closed family (GEN-SK): a dynamic value,
 # an opaque value, or an L0 list spine of at most 4 cells with dynamic items ending in the

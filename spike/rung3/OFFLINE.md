@@ -417,3 +417,13 @@ Waiting on Neal's choice.
   from 65 to 48. INST's keys vary in S's code (field 2, the residual code so far, static in
   INST's keys; SEQ:0.2 covers only SEQ), res (1) and dead (4). INST-ALL's STASH leaves 0, 1,
   2, 4, 6-9 in place. Stopped for Neal.
+- Neal, 2026-12-07: stash INST's unread fields. INST-ALL now uses STASH-I, which also hides
+  code (2), dead (4), held (7), placed (8) and pending (9); INST reads only fresh (6) and res
+  (1) and pushes on the ast (0). Toy first projection unchanged (7 of 8, all 8 run right);
+  nc1 unchanged.
+- With STASH-I (call-free toy, CPS off): killed at 4.1 GB in pass 1 after 531 s, 194 keys
+  (INST 52, was 104; SEQ 42). INST's keys now vary only in the ast (0) and res (1), which it
+  writes. Keys come at one per restart, steadily (80 at 132 s, 150 at 253 s, 194 at 531 s;
+  restarts slow as memory fills). The keys are small (7.7 KB on average, 1.5 MB in all), so the 4
+  GB is mix.py's own state (its caches, bounded at 200,000 entries, and the residual defs),
+  not the key set. Not yet known: whether the set is finite. Stopped for Neal.
