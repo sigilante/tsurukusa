@@ -1,0 +1,15 @@
+ok   fib       | direct: 6765/ 350385 | mix.fs residual: 6765/ 350369 | mix.fs run: 91382299
+ok   evenodd   | direct: 10/ 698 | mix.fs residual: 10/ 682 | mix.fs run: 117952311
+ok   sumsq     | direct: 2870/ 605 | mix.fs residual: 2870/ 589 | mix.fs run: 143317575
+ok   rotover   | direct: 433/ 139 | mix.fs residual: 433/ 112 | mix.fs run: 89429670
+ok   counter   | direct: 0123456/ 194 | mix.fs residual: 0123456/ 183 | mix.fs run: 44697725
+ok   counters  | direct: 0369121518/ 425 | mix.fs residual: 0369121518/ 407 | mix.fs run: 201306551
+ok   twins     | direct: ABABABA/ 155 | mix.fs residual: ABABABA/ 143 | mix.fs run: 51150939
+ok   tsk:fib       | direct: 6765/ 350385 | mix.fs residual: 6765/ 350369 | mix.fs run: 6479402263
+ok   tsk:evenodd   | direct: 10/ 698 | mix.fs residual: 10/ 682 | mix.fs run: 9459878859
+ok   tsk:sumsq     | direct: 2870/ 605 | mix.fs residual: 2870/ 589 | mix.fs run: 9657957495
+ok   tsk:rotover   | direct: 433/ 139 | mix.fs residual: 433/ 112 | mix.fs run: 6449540692
+ok   tsk:counter   | direct: 0123456/ 194 | mix.fs residual: 0123456/ 183 | mix.fs run: 4478059684
+ok   tsk:counters  | direct: 0369121518/ 425 | mix.fs residual: 0369121518/ 407 | mix.fs run: 14027334416
+ok   tsk:twins     | direct: ABABABA/ 155 | mix.fs residual: ABABABA/ 143 | mix.fs run: 5640939106
+ok   tsk:keys      | direct: 1511/ 143 | mix.fs residual: 1511/ 119 | mix.fs run: 7097338116

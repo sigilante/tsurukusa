@@ -181,9 +181,31 @@ Test: the generated compiler beside `tsk.fs`, compared on output, size and work 
 
 ## Rung 4: the third projection, and a second fixpoint
 
-`mix(mix, mix)` gives `cogen`, and `cogen(I)` gives a compiler. Fed the binding-time-annotated
-`mix` it came from, `cogen` reproduces itself: a derivation fixpoint, alongside the bootstrap
-fixpoint of rung 0.
+`mix(mix, mix)` gives `cogen`, and `cogen(I)` gives a compiler. Fed the `mix` it came from,
+`cogen` reproduces itself: `cogen(mix) = cogen`. That fixpoint is not an extra achievement.
+Every compiler generator made by the third projection has it, by construction (Glück, "Is
+There a Fourth Futamura Projection?", PEPM 2009, Theorem 1). It serves two other purposes:
+
+- **A correctness test** (Glück §5.4). If the regenerated `cogen` differs textually from the
+  original, `mix` has a bug. That is the same discipline as rung 0's bootstrap fixpoint.
+- **A speed measure.** The ratio of the two ways of producing `cogen`, by double
+  self-application and by `cogen` applied to `mix`, measures how efficient `cogen` is.
+
+**A cheaper route than double self-application** (Glück §5, eq. 42; the language rule of
+Fig. 5). Write `cog_ijk = s_i(s_j, s_k)`. Then `cog_011 = mix.py(mix.fs, mix.fs)` already
+behaves like `cog_111 = mix.fs(mix.fs, mix.fs)`, and `cog_011(mix.fs)` *is* `cog_111`. A
+compiler generator takes its languages from the specializer it is applied to, so `cog_111`
+is an L0 program even though `mix.py` is Python. The chain is:
+
+1. `cog_011 = mix.py(mix.fs, mix.fs)`;
+2. `cog_111 = cog_011(mix.fs)`;
+3. the test: `cog_111(mix.fs)` equals `cog_111` byte for byte.
+
+Double self-application multiplies the costs of the levels of interpretation, and the chain
+adds them. That matters on a machine where one level of interpreted self-compilation cost
+436 billion interactions. The chain does not excuse a weak `mix.fs`, though. It gives the
+same `cog_111` as double self-application, so a poor `mix.fs` gives a poor `cogen` either
+way.
 
 ## A parallel track: `mix` on nets
 
@@ -223,3 +245,60 @@ Status, 2026-12-05 (self-interpretation rerun): on branch `rung2`'s `tsk.fs` (th
 interactions in 124 minutes (`ivm run -d`), heap 2.8 MB; stage 1's same run took 206.5
 billion. The slicing costs the interpreter about 2.1× here, against 1.19× on `fib.fs`
 (83.0M against 69.8M interactions). Where the extra cost goes has not yet been measured.
+Status, 2026-12-05 (rung 3 begun): PR #3 (`rung2`) open. On branch `rung3`,
+spike/rung3/README.md is the prefatory note: the second projection needs only the inner
+`mix` in L0; an online inner `mix` would leave its tag dispatch in the compiler, so the
+inner `mix` follows annotations. First step: record those annotations from `mix.py`'s runs
+and test whether they are congruent.
+Status, 2026-12-05 (rung 3, step 1): recorded from `mix.py`'s runs over 52 sources, 755 of
+765 program points of `tsk.fs` get one decision in every run. The ten exceptions are the
+interpreted program's arithmetic and `IF` flag (static or dynamic with its data) and three
+call points (the specialization points). Offline annotations look feasible; they need a
+recursive binding-time type for the object stack (spike/rung3/README.md).
+Status, 2026-12-05: rung 4 restated after Glück (PEPM 2009). The self-reproduction of
+`cogen` is a structural property of the third projection, used here as a correctness test.
+A three-step bootstrap from `mix.py` reaches the same `cogen` more cheaply. Rung 3, step 2
+now compares an online inner `mix` (Glück's quasi self-application) with an offline one.
+Status, 2026-12-05 (rung 3, step 1b): with the interpreter's callee entry fixed as a
+specialization point and memoizing only under dynamic control (`spike/rung3/offline.py`),
+171 of 172 checks pass. Residuals cost 1.06× the online `mix`'s on average (worst 1.21×),
+and at most one interaction more than the direct compile.
+Status, 2026-12-05 (rung 3, step 2): `mix` written in L0 (`spike/rung3/mix.fs`, run on the
+IVM) specializes the toy interpreter to each of spike/rung2's seven toy programs, with
+residuals correct and cheaper than the direct compile. For fib the residual is FIB (350,369
+interactions against 350,385). This is the first projection in L0. Next: `tsk.fs` as its
+subject.
+Status, 2026-12-05 (rung 3, step 2, continued): `mix.fs` applied to `tsk.fs` and the FIB
+source returns FIB (350,369 interactions against 350,385 compiled directly). This is the
+first projection on the rung-1 interpreter, by a specializer written in L0. The run cost 6.6
+billion interactions, mostly in simulating `tsk`'s parser.
+Status, 2026-12-05 (rung 3, step 2 reviewed): the Angel, the Gnome and the Golem reviewed
+`mix.fs`. They found no wrong residual among about 40 programs, but several ways it failed
+open (aliased word ids past 1024, misspelled points, undefined words, limits that gave a
+partial residual, hangs on a missing point). Each is now refused with a `// error: mix:`
+line. All 15 checks (7 toy, 8 through `tsk.fs`) pass in 11.6 minutes
+(`spike/rung3/results-step2.log`). Next: step 3, self-application on the toy.
+
+Status, 2026-12-06 (rung 3, step 3, first attempt): `mix.py(mix.fs, I)`, the online Python
+`mix` specializing the online L0 one, did not produce a compiler: on the toy interpreter it
+was still going at 30 minutes, and on `micro.fs`, a 15-line subject, it ran out of 4 GB. The inner `mix`
+decides by tags, and the tags of values derived from the program text are lost at the outer
+`mix`'s joins; four generalization heuristics each moved the failure without removing it.
+The attempt found two `mix.py` bugs, a generalized memo key reused under static control
+(fixing it makes 44 rung-2 residuals cheaper, none costlier) and a placement miscompile
+(`ROT DUP =`, on master too; branch `fix-place`), and made `mix.py` about nine times faster.
+Next: an inner `mix` that follows annotations, so that its decisions come from the
+subject's text, which the outer `mix` knows (`spike/rung3/README.md`, step 3).
+
+Status, 2026-12-06 (rung 3, step 3b): the second projection works on a small subject, for
+programs of a known length. `mix.py(mix.fs, micro2.fs)` with the program's letters dynamic
+gives an L0 compiler whose output is byte for byte `mix.fs`'s, on all 340 programs of 1 to
+4 letters over `i d s x`, in about a hundredth of `mix.fs`'s interactions; the compiled
+programs agree with `micro2.fs`. It took three changes to `mix.fs` (a static IF walks its
+arm, canonical slot names, printing without reversing: residuals unchanged on step 2's
+checks, at 0.6 to 3.4% more interactions) and two opt-in modes of `mix.py` (the program's
+length and letter range: `MIX_DYN_LEN`, `MIX_DYN_CHARS`, `MIX_DYN_TAIL`; sharing at joins:
+`MIX_JOIN_SHARE`). The annotation-following inner `mix` planned above was not needed for
+this; it remains the plan for programs of unknown length. Open: unknown length; `toyr.fs`;
+whether the length mode can be replaced by what an offline outer would know
+(`spike/rung3/README.md`, step 3b).
