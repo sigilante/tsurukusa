@@ -119,3 +119,59 @@ on. Three ways forward, in increasing cost:
   of numbers, which a division can name.
 - (c) Give the outer recursive shapes ("a list of tagged values"): the partially static
   list of step 1, in `mix.py`. The general answer, and the most work.
+
+## Step 4b: option (b), tag-free placement lists (2026-12-06)
+
+Neal, 2026-12-06: "Let's start with (b) now."
+
+- `SETTLE` no longer builds `KD(keep) ++ vals`. The kept slots stay slot numbers: `HOLD`
+  adds them to field 7 (which `LIVE` counts) while `SETTLE` collects garbage and, when the
+  residual stack is already `keep`, places `vals` (`PLACE-HELD`); otherwise `PLACE-K` places
+  the slots one by one (`PL-SLOTS`, each made a value only as it is placed) and then `vals`,
+  pending meanwhile. First projection: 340 same as `mix.fs`.
+- A bug in the check, fixed: with `ivm` not on the path, `run-step4.sh first` reported 340
+  same (two empty files compare equal). It now stops without `ivm` and counts an empty
+  output as a difference. (Every earlier "340 same" in this log was from runs with `ivm`
+  on the path; the summed interactions printed with them show that.)
+- Self-application (30-min cap): past the old `PL-ONE` stop at pass 18, to pass 27, no
+  refusal, memo still growing: 63 of 105 keys were `ROLL-T`/`PICK-T`, which took the whole
+  state for the code they write. They now take the code list (`ROLL-C`, `PICK-C`), and the
+  division names that list (`ROLL-C:0,PICK-C:0` in place of `ROLL-T:0.2,PICK-T:0.2`).
+- Next run: 45 keys by pass 15 (24 s), then a pass did not finish in 29 minutes: `PL-ONE`
+  and `PL-PAIR` unfolding under ever deeper dynamic control (an IF on the tag at each level),
+  placing an IF condition whose tag the outer did not know. The inner's ast at `PROG`'s call
+  of `SKEY` held a bare 0 instead of a tagged value. Cause (kind 3 again): `UNHIDE` put the
+  held ast back with `APPEND-D`, the word for slot numbers, which the outer had generalized.
+  The ast now has its own `APPEND-A` and `SPLITN-A` (`SPLITN-D` renamed: only `HIDE` used it).
+  First projection: 340 same.
+- With `APPEND-A`, the self-application reaches a fixpoint: 21 passes, 92 s, a 446 KB
+  compiler, no length mode. The compiler ran out of memory on the IVM on every program
+  (`run-step4.sh check`, new: the compiler's output against `omix.fs`'s, then compiled
+  against micro2 on n = 0, 3, 12, for the 340 programs and 40 random ones of 5-10 letters).
+- The investigation (Neal: "Let's start on the investigation"), with throwaway tools (an L0
+  interpreter in Python; residual tokens tagged by `mix.py` with the inner word they came
+  from and with `mix.py`'s model of the residual stack):
+  1. A differential trace: every call the compiler makes to a residual word, rebuilt into
+     full `omix` arguments (memo key + passed values), against `omix`'s own calls. The
+     first difference: the residual stack's slot list `[1]` where `omix` has `[11]`, at the
+     join of `READ`'s dynamic IF.
+  2. Each residual word checked alone (its outputs against `omix`'s word on the same full
+     arguments): all 164 checkable calls agree, so the fault is in inline code.
+  3. `mix.py`'s model checked token by token (stack depth, and each slot holding one value):
+     the first break is just after a join. Cause, in `mix.py` (rung 2's `place`, not step 4):
+     copying a still-wanted slot from depth 2 or more moves it up and DUPs it (`ROT DUP`);
+     when `settle` places an arm's outputs, a slot of `keep` (which must stay at the bottom,
+     in order) can be that slot, and the move put it above other kept slots. The join builds
+     its state on the `keep` layout, so the code after it read the wrong slots. `settle`'s
+     assertion checked only the length. Fix: no move for a slot of `keep` (and the cost
+     estimate likewise); the assertion now checks the layout too.
+  4. After the fix, on `i;`: the model holds to the end, and the compiler prints a program.
+- Result (2026-12-06): `run-step4.sh second` makes the compiler in 45 s (21 passes, 57 memo
+  keys, no length mode); `run-step4.sh check`: 380 programs (all 340 of 1-4 letters, 40
+  random of 5-10), the compiler's output the same as `omix.fs`'s byte for byte, and the
+  compiled programs right on n = 0, 3, 12. Interactions summed: compiler 13,715,589 against
+  `omix.fs` 796,464,848. Regression with the `mix.py` fix: rung 2's `run.sh` passes, and
+  step 3b (L = 1-4) gives the same compilers, byte for byte, and the same interaction counts
+  as README's table. Tools kept in `diag/` (genprov, l0diff, shadow, wordcheck).
+- Scope: one subject (micro2a), programs over i d s x only; the compiler is not yet compared
+  with `tsk.fs` (rung 3's test), nor reviewed.

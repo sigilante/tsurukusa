@@ -212,28 +212,32 @@
 : PEND-POP ( S -- S v ) 0 X9 UNCONS ROT SWAP X9 DROP SWAP ;
 : POS+ ( S -- S ) ;
 \ The slots that are wanted: the leaves of the ast and of the values still to place.
-\ omix: copies of APPEND and SPLITN for lists that are dynamic to an outer mix (slots,
-\ the ast), so that a residual word it makes of them is never reused for the static
-\ item lists (PREPEND, APOPN keep the originals).
+\ omix: copies of APPEND for lists whose binding times differ to an outer mix, so that a
+\ residual word it makes of one is never reused for another: -D for slot numbers
+\ (dynamic: their number is the program's), -S for the subject's item lists (static),
+\ -A for the ast's values (tags static, held and put back by HIDE and UNHIDE).
 : APPEND-D ( front rest -- l ) SWAP NIL? IF DROP ELSE UNCONS ROT APPEND-D CONS THEN ;
 : REVONTO-D ( acc l -- l ) NIL? IF DROP ELSE UNCONS -ROT SWAP CONS SWAP REVONTO-D THEN ;
-\ and one for the subject's item lists (FORK, PREPEND), which stay static to it.
 : APPEND-S ( front rest -- l ) SWAP NIL? IF DROP ELSE UNCONS ROT APPEND-S CONS THEN ;
-: SPLITN-D ( l n -- rest front ) DUP 0= IF DROP NIL ELSE 1 - SWAP UNCONS ROT SPLITN-D ROT SWAP CONS THEN ;
+: APPEND-A ( front rest -- l ) SWAP NIL? IF DROP ELSE UNCONS ROT APPEND-A CONS THEN ;
+: SPLITN-A ( l n -- rest front ) DUP 0= IF DROP NIL ELSE 1 - SWAP UNCONS ROT SPLITN-A ROT SWAP CONS THEN ;
 : LIVE ( S -- S l ) G0 NIL SWAP VLEAVES* SWAP G9 ROT SWAP VLEAVES* SWAP G7 ROT APPEND-D ;
 
 \ ---- The residual stack ----
 
 \ Bring the slot at depth d to the top: SWAP, ROT, or a roll through PAIR/UNPAIR.
-: ROLL-T ( S d -- S )
-  DUP 0= IF DROP ELSE DUP 1 = IF DROP 8 PRIM+ ELSE DUP 2 = IF DROP 10 PRIM+
-  ELSE 1 - SWAP 17 PRIM+ SWAP ROLL-T 8 PRIM+ 18 PRIM+ 10 PRIM+ THEN THEN THEN ;
+: CPRIM ( c k -- c ) 1 SWAP PAIR SWAP CONS ;
+: ROLL-C ( c d -- c )
+  DUP 0= IF DROP ELSE DUP 1 = IF DROP 8 CPRIM ELSE DUP 2 = IF DROP 10 CPRIM
+  ELSE 1 - SWAP 17 CPRIM SWAP ROLL-C 8 CPRIM 18 CPRIM 10 CPRIM THEN THEN THEN ;
+: ROLL-T ( S d -- S ) SWAP 0 X2 ROT ROLL-C X2 DROP ;
 : RES-MOVE ( S d -- S ) SWAP 0 X1 ROT MOVE X1 DROP ;
 : ROLL ( S d -- S ) DUP ROT SWAP ROLL-T SWAP RES-MOVE ;
 \ Copy the slot at depth d to the top: DUP, OVER, or a pick through PAIR/UNPAIR.
-: PICK-T ( S d -- S )
-  DUP 0= IF DROP 6 PRIM+ ELSE DUP 1 = IF DROP 9 PRIM+
-  ELSE 1 - SWAP 17 PRIM+ SWAP PICK-T 8 PRIM+ 18 PRIM+ 10 PRIM+ THEN THEN ;
+: PICK-C ( c d -- c )
+  DUP 0= IF DROP 6 CPRIM ELSE DUP 1 = IF DROP 9 CPRIM
+  ELSE 1 - SWAP 17 CPRIM SWAP PICK-C 8 CPRIM 18 CPRIM 10 CPRIM THEN THEN ;
+: PICK-T ( S d -- S ) SWAP 0 X2 ROT PICK-C X2 DROP ;
 : RES-PICK ( S d -- S ) SWAP 0 X1 ROT NTHL SWAP CONS X1 DROP ;
 : PICK ( S d -- S ) DUP ROT SWAP PICK-T SWAP RES-PICK ;
 \ Drop the slots nothing wants any more.
@@ -337,15 +341,23 @@ DEFER LIFT1 ( acc v sk -- acc )
 : AOUTS ( S -- S l ) G0 DUP LEN ROT G12 ROT SWAP - ROT SWAP TAKEN ;
 \ The slots under the current word's inputs, in res order.
 : KEEP ( S -- S keep ) BENEATH NIL SWAP VLEAVES* SWAP G7 ROT APPEND-D SWAP G1 ROT FILTER-IN ;
-: KD ( l -- l ) NIL? IF ELSE UNCONS SWAP MK-D SWAP KD CONS THEN ;
+\ omix: the kept slots stay slot numbers (an outer mix sees a list of numbers of unknown
+\ length, not of tagged values). HOLD adds them to field 7, which LIVE counts, and returns
+\ the old field 7.
+: HOLD ( S keep -- S old7 ) SWAP G7 ROT OVER APPEND-D ROT SWAP X7 DROP SWAP ;
+: GC-HELD ( S keep -- S ) HOLD SWAP GC SWAP X7 DROP ;
+: PLACE-HELD ( S keep vals -- S n ) -ROT HOLD ROT ROT SWAP PLACE ROT ROT SWAP X7 DROP SWAP ;
+\ Place the slots ks (deepest first) and then vals, vals pending meanwhile so that LIVE
+\ counts their slots; returns how many slots vals took.
+: PL-SLOTS ( S ks -- S ) NIL? IF DROP ELSE UNCONS -ROT MK-D PL-DYN SWAP PL-SLOTS THEN ;
+: PLACE-K ( S ks vals -- S n )
+  ROT SWAP X9 DROP 0 X8 DROP SWAP PL-SLOTS G8 SWAP PL-LOOP 0 X8 ROT - ;
 \ End a body: the residual stack becomes exactly keep (at the bottom, in order) and then
 \ vals; returns how many slots vals took. The ast is left empty.
 : SETTLE ( S keep vals -- S n )
-  PAIR DUP UNPAIR SWAP KD SWAP APPEND ROT SWAP X0 DROP GC
-  G1 ROT DUP UNPAIR DROP ROT NUMLIST=
-  IF UNPAIR SWAP KD ROT SWAP X0 DROP SWAP PLACE
-  ELSE UNPAIR SWAP DUP LEN -ROT REV KD SWAP APPEND ROT NIL X0 DROP SWAP PLACE ROT - THEN
-  SWAP NIL X0 DROP SWAP ;
+  ROT OVER AST! ROT DUP ROT SWAP GC-HELD NIL AST!
+  G1 SWAP -ROT OVER NUMLIST=
+  IF ROT PLACE-HELD ELSE NIL SWAP REVONTO-D ROT PLACE-K THEN ;
 
 \ ---- Dynamic IF: fork, specialize each arm with the rest of the body, join ----
 
@@ -468,8 +480,8 @@ DEFER SEQ ( S -- S )
 \ put back under the callee's outputs on return. The state at a recursive word's entry is
 \ then the same at every depth of a non-tail recursion.
 : HIDE ( S n -- S R )
-  SWAP 0 X0 ROT SPLITN-D ROT SWAP X0 DROP 0 X7 ROT OVER OVER VLEAVES* -ROT SWAP PAIR -ROT X7 DROP SWAP ;
-: UNHIDE ( S R -- S ) UNPAIR ROT SWAP X7 DROP 0 X0 ROT APPEND-D X0 DROP ;
+  SWAP 0 X0 ROT SPLITN-A ROT SWAP X0 DROP 0 X7 ROT OVER OVER VLEAVES* -ROT SWAP PAIR -ROT X7 DROP SWAP ;
+: UNHIDE ( S R -- S ) UNPAIR ROT SWAP X7 DROP 0 X0 ROT APPEND-A X0 DROP ;
 : ENTER2 ( S X -- S FR ) DUP UNPAIR DROP UNPAIR NIP ROT SWAP HIDE -ROT SWAP ENTER ROT PAIR ;
 : LEAVE2 ( S FR -- S ) UNPAIR -ROT LEAVE SWAP UNHIDE ;
 : UNFOLD ( S id -- S ) DUP ROT SWAP SGET-BI PAIR ROT PAIR ENTER2 SWAP SEQ SWAP LEAVE2 ;

@@ -85,14 +85,15 @@ ed("  IF SWAP RESOLVE SWAP S-MAIN ID-BY-NAME NIP NIL READ-ALL MK-G 30 DRIVE PRIN
 ed("  NIL NIL NIL NIL 0 0 0 0 0 NIL 0 0 0 NIL NIL 0 0 0 NIL 0 0\n",
    "  NIL NIL NIL NIL 0 0 0 NIL 0 NIL 0 0 0 NIL NIL 0 0 0 NIL 0 0\n")
 ed(": LIVE ( S -- S l ) G0 NIL SWAP VLEAVES* SWAP G9 ROT SWAP VLEAVES* ;",
-   "\\ omix: copies of APPEND and SPLITN for lists that are dynamic to an outer mix (slots,\n"
-   "\\ the ast), so that a residual word it makes of them is never reused for the static\n"
-   "\\ item lists (PREPEND, APOPN keep the originals).\n"
+   "\\ omix: copies of APPEND for lists whose binding times differ to an outer mix, so that a\n"
+   "\\ residual word it makes of one is never reused for another: -D for slot numbers\n"
+   "\\ (dynamic: their number is the program's), -S for the subject's item lists (static),\n"
+   "\\ -A for the ast's values (tags static, held and put back by HIDE and UNHIDE).\n"
    ": APPEND-D ( front rest -- l ) SWAP NIL? IF DROP ELSE UNCONS ROT APPEND-D CONS THEN ;\n"
    ": REVONTO-D ( acc l -- l ) NIL? IF DROP ELSE UNCONS -ROT SWAP CONS SWAP REVONTO-D THEN ;\n"
-   "\\ and one for the subject's item lists (FORK, PREPEND), which stay static to it.\n"
    ": APPEND-S ( front rest -- l ) SWAP NIL? IF DROP ELSE UNCONS ROT APPEND-S CONS THEN ;\n"
-   ": SPLITN-D ( l n -- rest front ) DUP 0= IF DROP NIL ELSE 1 - SWAP UNCONS ROT SPLITN-D ROT SWAP CONS THEN ;\n"
+   ": APPEND-A ( front rest -- l ) SWAP NIL? IF DROP ELSE UNCONS ROT APPEND-A CONS THEN ;\n"
+   ": SPLITN-A ( l n -- rest front ) DUP 0= IF DROP NIL ELSE 1 - SWAP UNCONS ROT SPLITN-A ROT SWAP CONS THEN ;\n"
    ": LIVE ( S -- S l ) G0 NIL SWAP VLEAVES* SWAP G9 ROT SWAP VLEAVES* SWAP G7 ROT APPEND-D ;")
 ed(": KEEP ( S -- S keep ) BENEATH NIL SWAP VLEAVES* SWAP G1 ROT FILTER-IN ;",
    ": KEEP ( S -- S keep ) BENEATH NIL SWAP VLEAVES* SWAP G7 ROT APPEND-D SWAP G1 ROT FILTER-IN ;")
@@ -102,8 +103,8 @@ ed(": UNFOLD ( S id -- S ) DUP ROT SWAP SGET-BI PAIR ROT PAIR ENTER SWAP DEPTH+ 
    "\\ put back under the callee's outputs on return. The state at a recursive word's entry is\n"
    "\\ then the same at every depth of a non-tail recursion.\n"
    ": HIDE ( S n -- S R )\n"
-   "  SWAP 0 X0 ROT SPLITN-D ROT SWAP X0 DROP 0 X7 ROT OVER OVER VLEAVES* -ROT SWAP PAIR -ROT X7 DROP SWAP ;\n"
-   ": UNHIDE ( S R -- S ) UNPAIR ROT SWAP X7 DROP 0 X0 ROT APPEND-D X0 DROP ;\n"
+   "  SWAP 0 X0 ROT SPLITN-A ROT SWAP X0 DROP 0 X7 ROT OVER OVER VLEAVES* -ROT SWAP PAIR -ROT X7 DROP SWAP ;\n"
+   ": UNHIDE ( S R -- S ) UNPAIR ROT SWAP X7 DROP 0 X0 ROT APPEND-A X0 DROP ;\n"
    ": ENTER2 ( S X -- S FR ) DUP UNPAIR DROP UNPAIR NIP ROT SWAP HIDE -ROT SWAP ENTER ROT PAIR ;\n"
    ": LEAVE2 ( S FR -- S ) UNPAIR -ROT LEAVE SWAP UNHIDE ;\n"
    ": UNFOLD ( S id -- S ) DUP ROT SWAP SGET-BI PAIR ROT PAIR ENTER2 SWAP SEQ SWAP LEAVE2 ;")
@@ -120,6 +121,53 @@ ed(": PREPEND ( S l -- S ) SWAP 0 X13 ROT SWAP APPEND X13 DROP ;",
    ": PREPEND ( S l -- S ) SWAP 0 X13 ROT SWAP APPEND-S X13 DROP ;")
 
 ed("  DUP PAIR SWAP G1 REV ROT SWAP MKMAP", "  DUP PAIR SWAP G1 NIL SWAP REVONTO-D ROT SWAP MKMAP")
+# Option (b) of OFFLINE.md's evaluation: SETTLE keeps the kept slots as slot numbers (field 7
+# while it collects garbage and places vals; then each slot made a value only as it is
+# placed), never as a list of tagged values, whose length the program decides.
+ed(": KD ( l -- l ) NIL? IF ELSE UNCONS SWAP MK-D SWAP KD CONS THEN ;\n"
+   "\\ End a body: the residual stack becomes exactly keep (at the bottom, in order) and then\n"
+   "\\ vals; returns how many slots vals took. The ast is left empty.\n"
+   ": SETTLE ( S keep vals -- S n )\n"
+   "  PAIR DUP UNPAIR SWAP KD SWAP APPEND ROT SWAP X0 DROP GC\n"
+   "  G1 ROT DUP UNPAIR DROP ROT NUMLIST=\n"
+   "  IF UNPAIR SWAP KD ROT SWAP X0 DROP SWAP PLACE\n"
+   "  ELSE UNPAIR SWAP DUP LEN -ROT REV KD SWAP APPEND ROT NIL X0 DROP SWAP PLACE ROT - THEN\n"
+   "  SWAP NIL X0 DROP SWAP ;",
+   "\\ omix: the kept slots stay slot numbers (an outer mix sees a list of numbers of unknown\n"
+   "\\ length, not of tagged values). HOLD adds them to field 7, which LIVE counts, and returns\n"
+   "\\ the old field 7.\n"
+   ": HOLD ( S keep -- S old7 ) SWAP G7 ROT OVER APPEND-D ROT SWAP X7 DROP SWAP ;\n"
+   ": GC-HELD ( S keep -- S ) HOLD SWAP GC SWAP X7 DROP ;\n"
+   ": PLACE-HELD ( S keep vals -- S n ) -ROT HOLD ROT ROT SWAP PLACE ROT ROT SWAP X7 DROP SWAP ;\n"
+   "\\ Place the slots ks (deepest first) and then vals, vals pending meanwhile so that LIVE\n"
+   "\\ counts their slots; returns how many slots vals took.\n"
+   ": PL-SLOTS ( S ks -- S ) NIL? IF DROP ELSE UNCONS -ROT MK-D PL-DYN SWAP PL-SLOTS THEN ;\n"
+   ": PLACE-K ( S ks vals -- S n )\n"
+   "  ROT SWAP X9 DROP 0 X8 DROP SWAP PL-SLOTS G8 SWAP PL-LOOP 0 X8 ROT - ;\n"
+   "\\ End a body: the residual stack becomes exactly keep (at the bottom, in order) and then\n"
+   "\\ vals; returns how many slots vals took. The ast is left empty.\n"
+   ": SETTLE ( S keep vals -- S n )\n"
+   "  ROT OVER AST! ROT DUP ROT SWAP GC-HELD NIL AST!\n"
+   "  G1 SWAP -ROT OVER NUMLIST=\n"
+   "  IF ROT PLACE-HELD ELSE NIL SWAP REVONTO-D ROT PLACE-K THEN ;")
+# The rolls and picks write only code, so they take the code list, not the whole state: an
+# outer mix's division then names one list (ROLL-C:0, PICK-C:0), and the rest of the state
+# does not enter their memo keys (step 4b: 63 of 105 keys were ROLL-T and PICK-T).
+ed(": ROLL-T ( S d -- S )\n"
+   "  DUP 0= IF DROP ELSE DUP 1 = IF DROP 8 PRIM+ ELSE DUP 2 = IF DROP 10 PRIM+\n"
+   "  ELSE 1 - SWAP 17 PRIM+ SWAP ROLL-T 8 PRIM+ 18 PRIM+ 10 PRIM+ THEN THEN THEN ;",
+   ": CPRIM ( c k -- c ) 1 SWAP PAIR SWAP CONS ;\n"
+   ": ROLL-C ( c d -- c )\n"
+   "  DUP 0= IF DROP ELSE DUP 1 = IF DROP 8 CPRIM ELSE DUP 2 = IF DROP 10 CPRIM\n"
+   "  ELSE 1 - SWAP 17 CPRIM SWAP ROLL-C 8 CPRIM 18 CPRIM 10 CPRIM THEN THEN THEN ;\n"
+   ": ROLL-T ( S d -- S ) SWAP 0 X2 ROT ROLL-C X2 DROP ;")
+ed(": PICK-T ( S d -- S )\n"
+   "  DUP 0= IF DROP 6 PRIM+ ELSE DUP 1 = IF DROP 9 PRIM+\n"
+   "  ELSE 1 - SWAP 17 PRIM+ SWAP PICK-T 8 PRIM+ 18 PRIM+ 10 PRIM+ THEN THEN ;",
+   ": PICK-C ( c d -- c )\n"
+   "  DUP 0= IF DROP 6 CPRIM ELSE DUP 1 = IF DROP 9 CPRIM\n"
+   "  ELSE 1 - SWAP 17 CPRIM SWAP PICK-C 8 CPRIM 18 CPRIM 10 CPRIM THEN THEN ;\n"
+   ": PICK-T ( S d -- S ) SWAP 0 X2 ROT PICK-C X2 DROP ;")
 for old, new in E:
     n = src.count(old)
     if n != 1:

@@ -313,3 +313,5 @@ mix.fs on all 340 first projections; mix.py gains a division (MIX_DIV). Self-app
 length mode, the outer folds micro2's PROG and RUNP and stops in pass 18 on lists of unknown
 length of tagged values, which its first-order shapes cannot express. No compiler yet;
 three ways past it in spike/rung3/OFFLINE.md.
+
+Status 2026-12-06 (rung 3, step 4b, branch rung3c): the offline route gives a working compiler for micro2 with no length mode. omix.fs keeps kept slots as slot numbers (SETTLE, option (b)), rolls and picks take the code list, and the ast has its own list words; mix.py(omix.fs, micro2a) reaches a fixpoint in 45 s, and the compiler agrees with omix.fs on 380 programs of 1-10 letters (13.7M interactions against 796M). Found on the way, with a differential trace and a token-level check of mix.py's stack model: a bug in mix.py's place (a kept slot moved by ROT DUP during settle), fixed; rung 2 and step 3b unchanged by the fix. Open: comparison with tsk.fs, review.
