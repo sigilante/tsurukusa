@@ -339,6 +339,26 @@ ed(": PASS-LOOP ( G id -- G )\n",
    ": PASS-LOOP ( G id -- G )\n")
 ed("OVER SWAP < IF DUP ROT SWAP S-FROM SEQ END-SPEC SWAP 1 + PASS-LOOP",
    "OVER SWAP < IF DUP ROT SWAP S-FROM SPEC-W SWAP 1 + PASS-LOOP")
+# The arity split on inputs (step 5; OFFLINE.md). S-FROM rebuilt a residual word's abstract
+# arguments from its memo key, which is dynamic to an outer mix, so the abstract stack's shape
+# was dynamic (wholly, in 20 of 65 SEQ keys of the call-free toy). As for outputs: a key's
+# arguments are generalized to the closed family (GEN-SH), a call lifts its arguments by the
+# same skeletons, and SPEC-C, where the word is static, rebuilds each argument from its kind
+# (SH-TRICK, the word's ins giving the count) before instantiating it.
+# (KEY-OF moves below GEN-SH, before its one caller's CALL-EMIT.)
+ed("\\ A call made a residual word: key ( callee . ( pos . args ) ), args generalized.\n: KEY-OF ( S id -- S key )\n  MK-S SWAP G10 MK-S SWAP G9 GSKEL-ALL KEYLIST ROT SWAP MK-P ROT SWAP MK-P ;\n", "")
+ed(": CALL-EMIT ( S mid sh -- S )\n",
+   "\\ A call made a residual word: key ( callee . ( pos . args ) ), args generalized to the closed family (GEN-SH).\n"
+   ": KEY-OF ( S id -- S key )\n  MK-S SWAP G10 MK-S SWAP G9 GSKEL-ALL GEN-SH KEYLIST ROT SWAP MK-P ROT SWAP MK-P ;\n"
+   ": CALL-EMIT ( S mid sh -- S )\n")
+ed("  PAIR SWAP 0 X9 DUP GSKEL-ALL LIFT PLACE",
+   "  PAIR SWAP 0 X9 DUP GSKEL-ALL GEN-SH LIFT PLACE")
+ed("  PAIR PAIR UNPAIR -ROT X11 DROP SWAP UNPAIR -ROT X10 DROP SWAP REV INST-ALL\n  G1 LEN X17 DROP SG7",
+   "  PAIR PAIR UNPAIR -ROT X11 DROP SWAP UNPAIR -ROT X10 DROP SWAP X18 DROP\n  SG7")
+ed(": SPEC-C ( S c -- G ) SWAP OVER X11 DROP SWAP SGET-BI DROP X13 DROP SEQ END-SPEC ;",
+   ": SPEC-C ( S c -- G )\n"
+   "  SWAP OVER X11 DROP SWAP SGET-BI ROT 0 X18 ROT SH-TRICK REV INST-ALL\n"
+   "  G1 LEN X17 DROP SWAP X13 DROP SEQ END-SPEC ;")
 for old, new in E:
     n = src.count(old)
     if n != 1:

@@ -405,3 +405,15 @@ Waiting on Neal's choice.
   arguments from its memo key (UNPACK-KEY, INST-ALL), so their shape is as dynamic as the
   table. The arity split covered outputs only. Stopped here for Neal (his rule: when stuck,
   pause and think).
+- Neal, 2026-12-07: the arity split on inputs. omix (59 edits): KEY-OF generalizes a call's
+  arguments to the closed family (GEN-SH; KEY-OF moved below it), CALL-EMIT lifts the actual
+  arguments by the same skeletons, S-FROM parks the key's arguments in field 18, and SPEC-C,
+  with the word static, rebuilds them by kind (SH-TRICK on the word's ins) before INST-ALL.
+  Toy first projection: still 7 of 8 byte-identical (counters as before), all 8 run as rung
+  2's direct compile; nc1 unchanged. So on these cases the generalization of inputs loses
+  nothing.
+- With the input split (call-free toy, CPS off): killed at 4.2 GB in pass 1 (INST 104,
+  SEQ 48). SEQ improved: the abstract stack is never wholly dynamic now, and its keys fell
+  from 65 to 48. INST's keys vary in S's code (field 2, the residual code so far, static in
+  INST's keys; SEQ:0.2 covers only SEQ), res (1) and dead (4). INST-ALL's STASH leaves 0, 1,
+  2, 4, 6-9 in place. Stopped for Neal.
