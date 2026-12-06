@@ -338,3 +338,14 @@ Neal, 2026-12-06: "We need to climb the ladder with care. I endorse #1 as our ne
   on it without end (evenodd); CELL? accepts tag 2 or 4. Toy first projection: 7 of 8
   byte-identical, counters differs as intended (X2 returns its two constants at run time), and
   all 8 compile and run as rung 2's direct compile.
+- Toy second projection, arity split with MIX_CPS=64: never left pass 1 in 3600 s (peak
+  3.3 GB; SEQ 212 keys, INST 53): copying continuations up to 64 leaves per join multiplies
+  the inner's SEQ specializations faster than they share. Trying MIX_CPS=4.
+- MIX_CPS=4: killed at 4 GB, still in pass 1 (SEQ 100 keys, INST 76). Where SEQ's keys vary
+  (scratch keyvar.py over comp.err): S's ast (15 values; the interpreter's positions, finite),
+  res (7), code (13: the residual code accumulated so far), and the small counters (fresh,
+  pos). code is only appended to and read by the peepholes, which are already dynamic
+  (ROLL-C:0, PICK-C:0), so it costs nothing to divide: trying SEQ:0.2.
+- MIX_CPS=4 with SEQ:0.2: killed at 4 GB, still in pass 1 (SEQ 83, INST 33). Fewer keys,
+  same stop. Pausing the division-by-division climb here to rethink the strategy (Neal,
+  2026-12-07: "If it gets stuck then we need to pause and think carefully").
