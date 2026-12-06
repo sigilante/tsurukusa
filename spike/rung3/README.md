@@ -583,7 +583,7 @@ annotations, and the outer is given a division of the inner.
 
 Plan, log and evaluation: `OFFLINE.md`. Neal: "Let's do a first pass as offline then
 evaluate the standing." The inner, `omix.fs`, is generated from `mix.fs` by `mkomix.py` (30
-checked edits): static input by annotation (a subject word `SKEY`), no depth counters, an
+checked edits then; 33 after step 4b): static input by annotation (a subject word `SKEY`), no depth counters, an
 opaque tag for static structure (5), frame-local unfolding, and separate copies of list
 words by binding time. The outer is `mix.py` with a division (`MIX_DIV`, new, off by
 default): named arguments or state fields made dynamic at calls under dynamic control.
@@ -593,7 +593,28 @@ all 340 programs (684.8M interactions summed, against 604.3M). `run-step4.sh sec
 no length mode and an eight-entry division, the outer folds micro2's loops and stops in
 pass 18 (93 s): the residual stack's slots, a list of unknown length of tagged values, are
 beyond `mix.py`'s first-order shapes. No compiler yet. `OFFLINE.md` lists the three kinds of
-stop met and fixed, and three ways past this one.
+stop met and fixed, and three ways past this one. (Superseded by step 4b, below: the script
+now runs step 4b's `omix.fs` and division.)
+
+## Step 4b (2026-12-06): tag-free placement lists, and a working compiler
+
+Log: `OFFLINE.md`, "Step 4b"; results: `results-step4b.log`. Option (b) of step 4's
+evaluation: `SETTLE` keeps the kept slots as slot numbers, and makes each a value only as it
+places it. Two more stops of the third kind followed (rolls and picks took the whole state;
+the ast shared its list words with slot lists), then a fixpoint: `run-step4.sh second` makes
+a compiler in 45 s (21 passes, 57 memo keys) with no length mode. That compiler ran out of
+memory on every program: a bug in `mix.py`'s `place` (a slot of `keep` moved by `ROT DUP`
+while `settle` laid out an arm, so the code after a join read the wrong slots), found with
+the tools now in `diag/` (`genprov`, `l0diff`, `wordcheck`, `shadow`) and fixed. With the
+fix, `run-step4.sh check`: on 380 programs (all 340 of 1-4 letters, 40 random of 5-10), the
+compiler's output is `omix.fs`'s byte for byte, and the compiled programs are right on
+n = 0, 3, 12; 13.7M interactions summed against `omix.fs`'s 796M. `omix.fs`'s first
+projection now costs 688.8M interactions summed against `mix.fs`'s 604.3M (+14%). Rung 2's
+`run.sh` passes with the fix, and step 3b (L = 1-4) gives compilers of the same sizes and
+the same interaction counts as the table above. After review, the division has six entries
+(leave-one-out: each is needed; `OFFLINE.md`): 50 s, 22 passes, and 13.6M interactions
+summed over the 380 programs. Not yet rung 3: one subject (micro2), and no comparison with
+`tsk.fs`.
 
 ## Net reduction with an open port (2026-12-06)
 
@@ -603,8 +624,8 @@ and n left as a free port, and read the normal form as the compiled program. Fil
 
 **The IVM itself cannot.** `ivm run` refuses a net with an unconnected wire
 (`DisconnectedWire`), and it prints nothing of the net it ends with. The test therefore
-uses `inets`, which follows the IVM's rules (it matched `ivm run`'s interaction counts on
-19 programs), accepts free ports and prints the final net.
+uses `inets`, which follows the IVM's rules (inets' own tests hold it to `ivm run`'s output
+and interaction counts on thirteen programs; inets README), accepts free ports and prints the final net.
 
 **The subject.** `micro3.fs` is `micro2.fs` with the program `iids` built as a literal list
 instead of read with `KEY` (`inets` has no `read_char`), and words that take n on the stack.

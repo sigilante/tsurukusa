@@ -4,7 +4,7 @@
 # Usage: python3 diag/l0diff.py out/omix-full.fs comp.fs prov.pkl out/s4/static.txt 'PROGRAM;'
 # (comp.fs and prov.pkl from one run of diag/genprov.py.) Rung 3, step 4b (OFFLINE.md).
 import os, sys, pickle
-R = os.path.expanduser('~/Code/tsurukusa/spike')
+R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 sys.path.insert(0, R + '/rung2')
 import mix as M
 M32 = 0xFFFFFFFF

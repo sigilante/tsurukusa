@@ -219,7 +219,8 @@ VSK = ('V',)
 
 
 def gen_field(sk, f):
-    """sk with field f of the record it describes made dynamic (MIX_DIV)."""
+    """sk with field f of the record it describes made dynamic (MIX_DIV). Where sk has no
+    field f (it is not a pair that far), sk is returned unchanged."""
     if sk[0] != 'P':
         return VSK if f == 0 else sk
     if f == 0:

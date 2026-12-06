@@ -1,11 +1,13 @@
-# As genmap.py, and also tag every emitted residual token with where it came from: the
-# outer's unfolding stack (word names, innermost last) at emit time. Saves
-# {name: (ins, outs, [(tok, prov)])} and {name: key}.
+# Run mix.py as run-step4.sh second does, save {residual name: memo key} and the output
+# shapes, and tag every emitted residual token with where it came from: the
+# outer's unfolding stack (word names, innermost last) at emit time, and with mix.py's model
+# of the residual stack before it (shadow.py checks that model). Saves, pickled:
+# ({name: key}, {name: (ins, outs, [(tok, prov, res)])}, {name: output shape}).
 # Usage (as run-step4.sh second, plus MAPOUT): MAPOUT=prov.pkl MIX_DIV=... MIX_JOIN_SHARE=1
 #   PYTHONHASHSEED=0 python3 diag/genprov.py out/omix-full.fs MAIN 0 out/s4/static.txt > comp.fs
 # (Residual names depend on the hash seed; the pickle and comp.fs must come from one run.)
 import os, sys, pickle
-R = os.path.expanduser('~/Code/tsurukusa/spike')
+R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 sys.path.insert(0, R + '/rung2')
 import mix as M
 OUT = os.environ['MAPOUT']

@@ -29,7 +29,7 @@ the Hobbit (cut to: lazy or divided input, frame locality only if measured, smal
 ## The outer, `mix.py` with a division (`MIX_DIV`)
 
 A list of `WORD:ARG` (and `WORD:ARG.FIELD` for a field of a state record): at every call of
-WORD, that argument (or field) is made dynamic and the call is memoized. First entry:
+WORD under dynamic control, that argument (or field) is made dynamic and the call is memoized. First entry:
 `READ-ALL:0` (the input list). Further entries only as runs show them needed, each recorded
 with the evidence.
 
@@ -44,7 +44,7 @@ with the evidence.
 ## Log
 
 - 2026-12-06: plan written.
-- 2026-12-06: `omix.fs` (mkomix.py, 22 edits) matches `mix.fs` on all 340 programs (first
+- 2026-12-06: `omix.fs` (mkomix.py, 22 edits at the time) matches `mix.fs` on all 340 programs (first
   projection, run-step4.sh first), at 2% more interactions (617.8M against 604.3M, summed).
 - 2026-12-06: first self-application, `MIX_DIV=READ-ALL:0`: the outer folds `READ-ALL`
   (key `READ-ALL (V)`) and then unfolds micro2's `PROG` 20,000 deep under static control
@@ -90,9 +90,11 @@ with the evidence.
   join), so the list of values to place is `V`, tags and all. This is the recursive
   partially static type (a list of unknown length of tagged values) that `mix.py`'s shapes
   cannot express; no division entry removes it. First pass stopped here to evaluate
-  (`run-step4.sh second` reproduces it: 93 s, pass 18).
+  (`run-step4.sh second` reproduced it then: 93 s, pass 18; the script now runs step 4b).
 
 ## Evaluation of the first pass (2026-12-06)
+
+(Superseded: option (b) below was taken and worked; see Step 4b.)
 
 What it established:
 - The inner can be made offline where it matters, at small cost to the first projection:
@@ -148,7 +150,7 @@ Neal, 2026-12-06: "Let's start with (b) now."
   compiler, no length mode. The compiler ran out of memory on the IVM on every program
   (`run-step4.sh check`, new: the compiler's output against `omix.fs`'s, then compiled
   against micro2 on n = 0, 3, 12, for the 340 programs and 40 random ones of 5-10 letters).
-- The investigation (Neal: "Let's start on the investigation"), with throwaway tools (an L0
+- The investigation (Neal: "Let's start on the investigation"), with new tools (an L0
   interpreter in Python; residual tokens tagged by `mix.py` with the inner word they came
   from and with `mix.py`'s model of the residual stack):
   1. A differential trace: every call the compiler makes to a residual word, rebuilt into
@@ -171,7 +173,29 @@ Neal, 2026-12-06: "Let's start with (b) now."
   random of 5-10), the compiler's output the same as `omix.fs`'s byte for byte, and the
   compiled programs right on n = 0, 3, 12. Interactions summed: compiler 13,715,589 against
   `omix.fs` 796,464,848. Regression with the `mix.py` fix: rung 2's `run.sh` passes, and
-  step 3b (L = 1-4) gives the same compilers, byte for byte, and the same interaction counts
-  as README's table. Tools kept in `diag/` (genprov, l0diff, shadow, wordcheck).
+  step 3b (L = 1-4) gives compilers of the same sizes and the same interaction counts as
+  README's table (sizes compared, not bytes). Tools kept in `diag/` (genprov, l0diff, shadow,
+  wordcheck).
 - Scope: one subject (micro2a), programs over i d s x only; the compiler is not yet compared
   with `tsk.fs` (rung 3's test), nor reviewed.
+- Reviews (2026-12-06): the Angel (docs against code and logs: stale step 4 statements, the
+  omix.fs header, script prerequisites; fixed), the Hobbit (each omix addition traces to a
+  measured stop; asked whether all eight division entries are still needed). Leave-one-out
+  over the eight: without READ-ALL:0, MK-5:0, ROLL-C:0 or PICK-C:0 mix.py refuses ("more than
+  1000 nested unfoldings"); without REVONTO-IN:0 or REVONTO-D:0 it does not finish in 10 min;
+  without REVONTO-IN:1 or REVONTO-D:1 (the lists being reversed) it still reaches a fixpoint.
+  Without both: a fixpoint in 50 s (22 passes, 61 memo keys), and `check` passes on all 380
+  programs, 13,628,281 interactions summed (against 13,715,589 with eight). The division is
+  now those six entries.
+- `run-step4.sh first` summed every `o-*.st` in out/s4, which `check` adds to (the random
+  programs): it now sums its own 340 only (688,839,449, as before).
+- The Gnome (behaviour of the mix.py changes): reproduced the miscompile independently (a
+  dynamic IF whose arms copy slots that lie beneath it: old mix.py prints `3 2 1` where the
+  direct compile prints `4 2 1`; fixed mix.py agrees), found no regression or assertion trip
+  in ~1,300 generated programs (old and new residuals byte-identical except the repro), and
+  noted that no check in the repo would have caught the bug. Now one does: rung 2's
+  `cases/keepjoin.fs` (the repro, its inputs made from n) fails with the old mix.py and
+  passes with the fixed one; it is exempt from rung 2's cost rule (NOCOST, with the reason:
+  the fix copies a kept slot with PAIR/UNPAIR, 88 interactions against the direct 87). Also
+  from the Gnome: `check` remade nothing when a reference was stale (now remade unless newer
+  than out/omix.iv) and printed "same" even with no program passing (now "k of n").

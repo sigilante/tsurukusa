@@ -1,4 +1,4 @@
-\ omix.fs: mix.fs made offline where the outer mix needs it (rung 3, step 4; OFFLINE.md).
+\ omix.fs: mix.fs made offline where the outer mix needs it (rung 3, steps 4, 4b; OFFLINE.md).
 \ Generated from mix.fs by mkomix.py; edit that, not this. Differences from mix.fs:
 \  - static input by annotation: a call to SKEY (the subject defines it as KEY) reads the
 \    static input (at its end, EOF, statically); every KEY is residual. pos stays 0.
@@ -8,6 +8,15 @@
 \  - ( 5 . x ) opaque static: a raw L0 value the subject paired from static parts. UNPAIR
 \    gives two of them; arithmetic and IF use x; joins and shapes trust that it is the
 \    same on every path (the offline rule); placing one in residual code is refused (6).
+\  - SKEY: SKEY-ID finds the subject's word SKEY (none: id -1, so no read is static); its
+\    id is kept in G (field 9), and M-CALL tests for it.
+\  - copies of the list words by binding time, so that an outer mix never reuses a
+\    residual word made for one kind of list for another: APPEND-D, REVONTO-D (slot
+\    numbers), APPEND-S (item lists), APPEND-A, SPLITN-A (the ast), REVONTO-IN (READ-ALL).
+\  - SETTLE keeps the kept slots as slot numbers (HOLD, GC-HELD, PLACE-HELD, PLACE-K,
+\    PL-SLOTS), making each a value only as it is placed (step 4b).
+\  - rolls and picks write to the code list alone (ROLL-C, PICK-C, CPRIM).
+\  - field 7 starts as NIL (the held slots), not 0.
 \
 \ mix.fs: an online specializer for L0, written in L0 (rung 3, step 2; spike/rung3/README.md).
 \

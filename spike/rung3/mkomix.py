@@ -1,11 +1,12 @@
-# Build omix.fs from mix.fs (OFFLINE.md, step 4): each edit must match exactly once.
+# Build omix.fs from mix.fs (OFFLINE.md, steps 4 and 4b): each edit must match exactly once.
+# Usage: run in spike/rung3 (reads ./mix.fs, writes ./omix.fs): python3 mkomix.py
 import sys
 src = open('mix.fs').read()
 E = []
 def ed(old, new): E.append((old, new))
 
 ed("\\ mix.fs: an online specializer for L0, written in L0 (rung 3, step 2; spike/rung3/README.md).",
-   "\\ omix.fs: mix.fs made offline where the outer mix needs it (rung 3, step 4; OFFLINE.md).\n"
+   "\\ omix.fs: mix.fs made offline where the outer mix needs it (rung 3, steps 4, 4b; OFFLINE.md).\n"
    "\\ Generated from mix.fs by mkomix.py; edit that, not this. Differences from mix.fs:\n"
    "\\  - static input by annotation: a call to SKEY (the subject defines it as KEY) reads the\n"
    "\\    static input (at its end, EOF, statically); every KEY is residual. pos stays 0.\n"
@@ -15,6 +16,15 @@ ed("\\ mix.fs: an online specializer for L0, written in L0 (rung 3, step 2; spik
    "\\  - ( 5 . x ) opaque static: a raw L0 value the subject paired from static parts. UNPAIR\n"
    "\\    gives two of them; arithmetic and IF use x; joins and shapes trust that it is the\n"
    "\\    same on every path (the offline rule); placing one in residual code is refused (6).\n"
+   "\\  - SKEY: SKEY-ID finds the subject's word SKEY (none: id -1, so no read is static); its\n"
+   "\\    id is kept in G (field 9), and M-CALL tests for it.\n"
+   "\\  - copies of the list words by binding time, so that an outer mix never reuses a\n"
+   "\\    residual word made for one kind of list for another: APPEND-D, REVONTO-D (slot\n"
+   "\\    numbers), APPEND-S (item lists), APPEND-A, SPLITN-A (the ast), REVONTO-IN (READ-ALL).\n"
+   "\\  - SETTLE keeps the kept slots as slot numbers (HOLD, GC-HELD, PLACE-HELD, PLACE-K,\n"
+   "\\    PL-SLOTS), making each a value only as it is placed (step 4b).\n"
+   "\\  - rolls and picks write to the code list alone (ROLL-C, PICK-C, CPRIM).\n"
+   "\\  - field 7 starts as NIL (the held slots), not 0.\n"
    "\\\n"
    "\\ mix.fs: an online specializer for L0, written in L0 (rung 3, step 2; spike/rung3/README.md).")
 # values
