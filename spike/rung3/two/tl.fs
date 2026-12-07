@@ -22,8 +22,8 @@
 \ The state Z is a record ( f0 . ( f1 . ... ( f9 . 0 ) ) ):
 \   0 the abstract stack's tags (a list, top first; 0 S, 1 D); its values are field 9
 \   1 the residual code (a list, last token first)
-\   2 the memo table (a list of ( ( vid . svals ) . rid ))
-\   3 the pending entries (the same)
+\   2 the memo table (a list of ( hash . ( ( vid . svals ) . rid ) ))
+\   3 the pending entries (a list of ( ( vid . svals ) . rid ))
 \   4 the next rid
 \   5 the error: 0 none, 1 unused, 2 a static pair used as a number, 3 UNPAIR of a static
 \     number, 4 SKEY under a dynamic IF or in a residual word, 5 the arms of a dynamic IF
@@ -60,6 +60,10 @@
   DUP 0= IF DROP SWAP UNPAIR NIP PAIR
   ELSE PAIR SWAP UNPAIR ROT UNPAIR 1 - FLD! PAIR THEN ;
 : Z@ ( Z i -- Z v ) OVER SWAP FLD ;
+\ Take field i out, leaving 0: for a field about to be replaced. Z@ would copy it, and where
+\ the field is dynamic to an outer mix the generated compiler would make that copy too.
+: Z> ( Z i -- Z v )
+  DUP 0= IF DROP UNPAIR 0 SWAP PAIR SWAP ELSE 1 - SWAP UNPAIR ROT Z> -ROT PAIR SWAP THEN ;
 : MKZ ( prog -- Z )
   NIL NIL 0 PAIR PAIR PAIR 0 SWAP PAIR 0 SWAP PAIR 1 SWAP PAIR
   NIL SWAP PAIR NIL SWAP PAIR NIL SWAP PAIR NIL SWAP PAIR ;
@@ -88,11 +92,11 @@
   ELSE UNCONS ROT UNCONS ROT SWAP ZIPE -ROT PAIR SWAP CONS THEN ;
 : UNZIPE ( st -- tags vals )
   NIL? IF DROP NIL NIL ELSE UNCONS UNZIPE ROT UNPAIR ROT CONS -ROT SWAP CONS SWAP THEN ;
-: ST@ ( Z -- Z st ) 0 Z@ OVER 9 FLD ZIPE ;
+: ST> ( Z -- Z st ) 0 Z> SWAP 9 Z> ROT SWAP ZIPE ;
 : ST! ( Z st -- Z ) UNZIPE ROT SWAP 9 FLD! SWAP 0 FLD! ;
-: APUSH ( Z e -- Z ) UNPAIR ROT 9 Z@ ROT SWAP CONS 9 FLD! 0 Z@ ROT SWAP CONS 0 FLD! ;
-: APOP ( Z -- Z e ) 0 Z@ UNCONS ROT SWAP 0 FLD! 9 Z@ UNCONS ROT SWAP 9 FLD! -ROT PAIR ;
-: TOK ( Z tok -- Z ) OVER 1 FLD CONS 1 FLD! ;
+: APUSH ( Z e -- Z ) UNPAIR ROT 9 Z> ROT SWAP CONS 9 FLD! 0 Z> ROT SWAP CONS 0 FLD! ;
+: APOP ( Z -- Z e ) 0 Z> UNCONS ROT SWAP 0 FLD! 9 Z> UNCONS ROT SWAP 9 FLD! -ROT PAIR ;
+: TOK ( Z tok -- Z ) SWAP 1 Z> ROT SWAP CONS 1 FLD! ;
 : TPRIM ( Z p -- Z ) 1 SWAP PAIR TOK ;
 : TLIT ( Z n -- Z ) 0 SWAP PAIR TOK ;
 : ERR ( Z e -- Z ) 5 FLD! ;
@@ -100,8 +104,7 @@
 : LIFT ( Z sv -- Z ) UNPAIR SWAP IF UNPAIR -ROT LIFT SWAP LIFT 17 TPRIM ELSE TLIT THEN ;
 \ Lift the entry j places below the top (it must be static) and mark it dynamic.
 : LIFT-AT ( Z j -- Z )
-  SWAP OVER SWAP ST@ ROT NTH UNPAIR NIP LIFT
-  SWAP OVER ST@ NIP SWAP DENT SWAP NTH! ST! ;
+  SWAP ST> ROT PAIR SWAP OVER UNPAIR NTH UNPAIR NIP LIFT SWAP UNPAIR DENT SWAP NTH! ST! ;
 : LIFTS ( Z js -- Z ) NIL? IF DROP ELSE UNCONS -ROT LIFT-AT SWAP LIFTS THEN ;
 : CODES ( Z ps -- Z ) NIL? IF DROP ELSE UNCONS -ROT TPRIM SWAP CODES THEN ;
 \ A plan, from bta.py: ( 0 . 0 ), or ( 1 . ( js . codes ) ).
@@ -121,7 +124,7 @@
   ELSE 9 = IF L-OVER ELSE L-ROT THEN THEN THEN THEN ;
 \ ( p . codes ): the shuffle on the abstract stack, its residual shuffle emitted.
 : I-SHUF ( Z x -- Z )
-  UNPAIR SWAP ROT OVER SWAP 0 Z@ ROT L-SHUF 0 FLD! 9 Z@ ROT L-SHUF 9 FLD! SWAP CODES ;
+  UNPAIR SWAP ROT OVER SWAP 0 Z> ROT L-SHUF 0 FLD! 9 Z> ROT L-SHUF 9 FLD! SWAP CODES ;
 
 \ ---- Primitives ----
 : ARITH ( a b p -- r )
@@ -182,17 +185,31 @@
 \ ---- The memo table ----
 \ The static values among a list of entries.
 : SVALS ( l -- l ) NIL? IF ELSE UNCONS SVALS SWAP UNPAIR SWAP IF DROP ELSE SWAP CONS THEN THEN ;
-: MLOOK ( key l -- key rid f )
-  NIL? IF DROP 0 0
-  ELSE UNCONS -ROT UNPAIR -ROT OVER KEY=
-    IF ROT DROP SWAP 1 ELSE SWAP DROP SWAP MLOOK THEN
+\ A hash of a static value, or of a list of them, added to h.
+: SVH ( h sv -- h ) UNPAIR SWAP IF UNPAIR -ROT SVH SWAP SVH 31 * 7 + ELSE SWAP 31 * + 1 + THEN ;
+: SVSH ( h l -- h ) NIL? IF DROP ELSE UNCONS -ROT SVH SWAP SVSH THEN ;
+\ The table's entries are e = ( hash . ( key . rid ) ); hk is ( hash . key ). Every key holds
+\ what its word's static inputs hold (for an interpreter, the whole program), so a lookup copies
+\ neither the table nor the key, and compares keys only where the hashes agree.
+: SAMEH ( hk e -- hk e f )
+  SWAP UNPAIR SWAP DUP ROT PAIR ROT UNPAIR SWAP DUP ROT PAIR
+  ROT SWAP PAIR -ROT = SWAP UNPAIR ROT ;
+: SAMEK ( hk e -- hk e f ) OVER OVER UNPAIR NIP UNPAIR DROP SWAP UNPAIR NIP KEY= ;
+: MLOOK ( hk l -- hk l rid f )
+  NIL? IF 0 0
+  ELSE UNCONS -ROT SAMEH IF SAMEK ELSE 0 THEN
+    IF UNPAIR UNPAIR DUP -ROT PAIR ROT SWAP PAIR PAIR ROT SWAP UNPAIR ROT CONS SWAP 1
+    ELSE -ROT SWAP MLOOK PAIR PAIR ROT SWAP UNPAIR -ROT CONS SWAP UNPAIR THEN
   THEN ;
-: MEMO+ ( Z x -- Z ) OVER 2 FLD CONS 2 FLD! ;
-: PEND+ ( Z x -- Z ) OVER 3 FLD CONS 3 FLD! ;
-\ A new residual word for key: a fresh rid, entered in the memo table and the pending list.
-: MNEW ( Z key -- Z rid )
-  SWAP 4 Z@ SWAP OVER 1 + 4 FLD! -ROT SWAP OVER PAIR ROT OVER MEMO+ SWAP PEND+ SWAP ;
-: MFIND ( Z key -- Z rid ) SWAP 2 Z@ ROT SWAP MLOOK IF NIP ELSE DROP MNEW THEN ;
+: MEMO+ ( Z e -- Z ) SWAP 2 Z> ROT SWAP CONS 2 FLD! ;
+: PEND+ ( Z x -- Z ) SWAP 3 Z> ROT SWAP CONS 3 FLD! ;
+\ A new residual word for hk: a fresh rid, entered in the memo table and the pending list.
+: MNEW ( Z hk -- Z rid )
+  SWAP 4 Z@ SWAP OVER 1 + 4 FLD! -ROT DUP -ROT SWAP UNPAIR ROT PAIR DUP -ROT PAIR
+  SWAP PAIR ROT SWAP UNPAIR -ROT MEMO+ SWAP PEND+ SWAP ;
+: MFIND ( Z key -- Z rid )
+  DUP UNPAIR SVSH SWAP PAIR SWAP 2 Z> ROT SWAP MLOOK
+  IF -ROT NIP ROT SWAP 2 FLD! SWAP ELSE DROP ROT SWAP 2 FLD! SWAP MNEW THEN ;
 
 \ ---- The walk ----
 DEFER SPEC ( Z items -- Z )
@@ -207,8 +224,8 @@ DEFER SPEC ( Z items -- Z )
 \ R = ( tags . values ), waits on the inner's own stack, not in Z, and goes back under the
 \ callee's outputs. An outer mix's keys for SPEC then hold one frame, whatever the depth.
 : HIDE ( Z n -- Z R )
-  DUP ROT 0 Z@ ROT SPLITN ROT SWAP 0 FLD! ROT SWAP 9 Z@ ROT SPLITN ROT SWAP 9 FLD! -ROT PAIR ;
-: UNHIDE ( Z R -- Z ) UNPAIR SWAP ROT 0 Z@ ROT APPEND 0 FLD! 9 Z@ ROT APPEND 9 FLD! ;
+  DUP ROT 0 Z> ROT SPLITN ROT SWAP 0 FLD! ROT SWAP 9 Z> ROT SPLITN ROT SWAP 9 FLD! -ROT PAIR ;
+: UNHIDE ( Z R -- Z ) UNPAIR SWAP ROT 0 Z> ROT APPEND 0 FLD! 9 Z> ROT APPEND 9 FLD! ;
 : UNFOLD ( Z vid -- Z ) VAR DUP 0 FLD ROT SWAP HIDE ROT 4 FLD ROT SWAP SPEC SWAP UNHIDE ;
 : I-CALL ( Z x -- Z ) UNPAIR IF M-CALL ELSE UNFOLD THEN ;
 \ IF, br = ( ( then . else ) . ( tplan . eplan ) ). A static flag picks an arm.
@@ -218,11 +235,11 @@ DEFER SPEC ( Z items -- Z )
   ROT SWAP SPEC SWAP PLAN ;
 \ One arm of a dynamic IF, x = ( items . plan ), from the stack st, with empty code.
 : ARM ( Z st x -- Z st code )
-  -ROT ST! NIL 1 FLD! SWAP UNPAIR ROT ROT SPEC SWAP PLAN ST@ SWAP 1 Z@ ROT SWAP ;
+  -ROT ST! NIL 1 FLD! SWAP UNPAIR ROT ROT SPEC SWAP PLAN ST> SWAP 1 Z> ROT SWAP ;
 : BR>X ( br -- x ) UNPAIR UNPAIR ROT UNPAIR ROT PAIR -ROT SWAP PAIR SWAP PAIR ;
 \ A dynamic flag: both arms, which must end with the same static values; IF a ELSE b THEN.
 : D-IF ( Z br -- Z )
-  SWAP APOP DROP 6 Z@ 1 + 6 FLD! ST@ SWAP 1 Z@ ROT SWAP PAIR ROT BR>X PAIR SWAP
+  SWAP APOP DROP 6 Z@ 1 + 6 FLD! ST> SWAP 1 Z> ROT SWAP PAIR ROT BR>X PAIR SWAP
   OVER UNPAIR UNPAIR DROP SWAP UNPAIR DROP SWAP ARM PAIR ROT PAIR SWAP
   OVER UNPAIR NIP UNPAIR UNPAIR NIP SWAP UNPAIR DROP SWAP ARM PAIR
   ROT UNPAIR UNPAIR DROP UNPAIR NIP
@@ -249,7 +266,7 @@ DEFER SPEC ( Z items -- Z )
 \ ---- Residual words ----
 \ hdr = ( rid . ( nin . nout ) ); the code is Z's.
 : DEF+ ( hdr Z -- Z )
-  1 Z@ ROT UNPAIR ROT SWAP UNPAIR ROT PAIR PAIR PAIR OVER 8 FLD CONS 8 FLD! ;
+  1 Z> ROT UNPAIR ROT SWAP UNPAIR ROT PAIR PAIR PAIR SWAP 8 Z> ROT SWAP CONS 8 FLD! ;
 \ The frame of a residual word: its inputs, from its signature and static values, bottom first.
 : FRAME ( sig svals -- l )
   SWAP NIL? IF DROP DROP NIL
@@ -275,9 +292,9 @@ DEFER SPEC ( Z items -- Z )
     IF NIP NIP UNPAIR NIP SWAP UNPAIR ROT SPEC-V ELSE DROP SWAP TRICK THEN
   THEN ;
 : DRIVE ( Z -- Z )
-  3 Z@ NIL? IF DROP
-  ELSE UNCONS ROT SWAP 3 FLD! SWAP DUP UNPAIR SWAP UNPAIR NIP SWAP PAIR SWAP
-    UNPAIR DROP UNPAIR DROP PAIR OVER 7 FLD UNPAIR NIP SWAP UNPAIR ROT TRICK DRIVE
+  3 Z> NIL? IF DROP
+  ELSE UNCONS ROT SWAP 3 FLD! SWAP UNPAIR SWAP UNPAIR ROT PAIR
+    SWAP PAIR OVER 7 FLD UNPAIR NIP SWAP UNPAIR ROT TRICK DRIVE
   THEN ;
 : ROOT ( Z -- Z ) 0 VAR DUP 4 FLD ROT SWAP SPEC SWAP 5 FLD PLAN 0 0 0 PAIR PAIR SWAP DEF+ ;
 
