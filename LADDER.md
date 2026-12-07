@@ -302,3 +302,18 @@ length and letter range: `MIX_DYN_LEN`, `MIX_DYN_CHARS`, `MIX_DYN_TAIL`; sharing
 this; it remains the plan for programs of unknown length. Open: unknown length; `toyr.fs`;
 whether the length mode can be replaced by what an offline outer would know
 (`spike/rung3/README.md`, step 3b).
+
+Status 2026-12-06 (rung 3, steps 3c and 4, branch rung3c): net reduction with an open port
+(inets) compiles micro with n free, 245 interactions, and does nothing with the program free
+(spike/rung3/netpe). With the length unknown, the online pair fails twice over: the outer
+cannot fold mix.fs's READ-ALL, and the inner cannot specialize PROG (step 3c). A first
+offline pass (Neal: offline outer allowed for a first pass): omix.fs, generated from mix.fs,
+follows an SKEY annotation, has frame-local unfolding and an opaque static tag, and matches
+mix.fs on all 340 first projections; mix.py gains a division (MIX_DIV). Self-applied with no
+length mode, the outer folds micro2's PROG and RUNP and stops in pass 18 on lists of unknown
+length of tagged values, which its first-order shapes cannot express. No compiler yet;
+three ways past it in spike/rung3/OFFLINE.md.
+
+Status 2026-12-06 (rung 3, step 4b, branch rung3c): the offline route gives a working compiler for micro2 with no length mode. omix.fs keeps kept slots as slot numbers (SETTLE, option (b)), rolls and picks take the code list, and the ast has its own list words; mix.py(omix.fs, micro2a) reaches a fixpoint in 45 s, and the compiler agrees with omix.fs on 380 programs of 1-10 letters (13.7M interactions against 796M). Found on the way, with a differential trace and a token-level check of mix.py's stack model: a bug in mix.py's place (a kept slot moved by ROT DUP during settle), fixed; rung 2 and step 3b unchanged by the fix. Open: comparison with tsk.fs, review.
+
+Status, 2026-12-07 (rung 3, steps 5 and 6, branch rung3c): the toy interpreter (`toyr.fs`) self-applies, by an offline inner. Step 5 kept the online inner (omix.fs) and grew the outer's division one stop at a time (stashing unread state, an arity-only case split with bounded continuation copying in mix.py, the Trick on the driver, the split on inputs); every fix moved the stop and none ended it, also on the toy without CALL (OFFLINE.md, step 5 log and strategy review). Step 6 (Neal: "Offline inner"): a binding-time analysis for L0, polyvariant by cloning, which also plans every residual stack shuffle (`spike/rung3/two/bta.py`), and a specializer that follows its annotations only, prototyped in Python (`tlmix.py`) and written in L0 (`tl.fs`, 293 lines with comments). With three binding-time improvements in tl.fs (the abstract stack kept as tags and values, frame-local unfolding, the Trick on the driver) and one division (the inner's bookkeeping dynamic), `mix.py(tl.fs, annotated toy)` reaches a fixpoint in 257 s; the compiler's output is byte-identical to tl.fs's on rung 2's 8 toy cases, the compiled programs run right on 28 of 28 inputs, and compiling costs 160 times fewer interactions than specializing (the call-free toy: 10 programs, 4 unseen, 381 times; `two/check4.sh` reruns both). Open: precision. With values only static or dynamic, the toy's object stack is a run-time list, and the compiled programs take 13 to 39 times the work of tsk's direct compiles (fib: 13.0M interactions against 0.35M); next, a partially static object stack. Reviewed by the Angel and the Gnome; their findings fixed (OFFLINE.md).

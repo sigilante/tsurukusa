@@ -545,3 +545,107 @@ subject's program. Changes 1 and 4 tell the outer `mix` facts it could not find 
 length, the letters' range); 4 is general, 1 is a stand-in for what an offline outer would
 know from a binding-time analysis of `mix.fs`. `toyr.fs` (the toy interpreter) is untried
 with these changes.
+
+## Step 3c (2026-12-06): the second projection with the length unknown
+
+`unk/run.sh` (log: `unk/results.log`) runs `mix.py` on `mix.fs` and `micro2.fs` as step 3b
+does, but with no `MIX_DYN_LEN`: every character after the subject is dynamic, so the
+program's length is unknown. All three runs reach their time caps with no output.
+
+| Run | Cap | Where it was |
+|---|---|---|
+| a: `MIX_JOIN_SHARE` | 20 min | `READ-ALL` unfolded 878 levels deep under dynamic control, one memo key |
+| b: and `MIX_GEN_STRUCT=1` | 10 min | the same, 589 levels; no generalization |
+| c: and `MIX_GEN_STRUCT=20` | 15 min | `READ-ALL` and `REVONTO` generalized; then 2,900 levels deep in the inner `mix`'s own unfolding of micro2's `PROG`, under static control |
+
+- **a.** `READ-ALL` (`mix.fs`) reads all of `mix.fs`'s input into a list before it
+  specializes anything. With the length unknown, each step's end-of-input test is
+  dynamic, and the outer `mix` unfolds the next step without folding.
+- **b.** Generalization needs an ancestor whose program numbers agree (`strict`), and a
+  grown L0 list differs from its ancestor in a cell's tag (`CONS` 1, `NIL` 0). The
+  fallback, any ancestor, starts only past 4 × 200 levels, which the outer reaches at
+  about one level a second.
+- **c.** With the threshold at 20, `READ-ALL`'s list is generalized and the outer `mix` gets
+  past it. It then follows the inner `mix` under static control, through a repeating
+  frame (`M-CALL UNFOLD … M-IF DYN-IF ARM2`), the inner unfolding micro2's `PROG` under a
+  test that is dynamic to it.
+- **The inner alone.** `mix.fs` on `micro2.fs` with no program at all refuses after 216M
+  interactions: "more than 200 nested unfoldings under dynamic control". `PROG` builds a
+  list of unknown length under a dynamic test, and the online inner `mix` does not
+  generalize.
+
+So the length mode was doing two jobs: it bounded the outer's loop over the input, and it
+made every inner `KEY` static or dynamic by its position. Both point to binding times
+fixed by the subject's text, which step 4 (`OFFLINE.md`) takes up: the inner follows
+annotations, and the outer is given a division of the inner.
+
+## Step 4 (2026-12-06): a first offline pass
+
+Plan, log and evaluation: `OFFLINE.md`. Neal: "Let's do a first pass as offline then
+evaluate the standing." The inner, `omix.fs`, is generated from `mix.fs` by `mkomix.py` (30
+checked edits then; 33 after step 4b): static input by annotation (a subject word `SKEY`), no depth counters, an
+opaque tag for static structure (5), frame-local unfolding, and separate copies of list
+words by binding time. The outer is `mix.py` with a division (`MIX_DIV`, new, off by
+default): named arguments or state fields made dynamic at calls under dynamic control.
+
+`run-step4.sh first`: `omix.fs` on `micro2a.fs` gives `mix.fs`'s residual on `micro2.fs` for
+all 340 programs (684.8M interactions summed, against 604.3M). `run-step4.sh second`: with
+no length mode and an eight-entry division, the outer folds micro2's loops and stops in
+pass 18 (93 s): the residual stack's slots, a list of unknown length of tagged values, are
+beyond `mix.py`'s first-order shapes. No compiler yet. `OFFLINE.md` lists the three kinds of
+stop met and fixed, and three ways past this one. (Superseded by step 4b, below: the script
+now runs step 4b's `omix.fs` and division.)
+
+## Step 4b (2026-12-06): tag-free placement lists, and a working compiler
+
+Log: `OFFLINE.md`, "Step 4b"; results: `results-step4b.log`. Option (b) of step 4's
+evaluation: `SETTLE` keeps the kept slots as slot numbers, and makes each a value only as it
+places it. Two more stops of the third kind followed (rolls and picks took the whole state;
+the ast shared its list words with slot lists), then a fixpoint: `run-step4.sh second` makes
+a compiler in 45 s (21 passes, 57 memo keys) with no length mode. That compiler ran out of
+memory on every program: a bug in `mix.py`'s `place` (a slot of `keep` moved by `ROT DUP`
+while `settle` laid out an arm, so the code after a join read the wrong slots), found with
+the tools now in `diag/` (`genprov`, `l0diff`, `wordcheck`, `shadow`) and fixed. With the
+fix, `run-step4.sh check`: on 380 programs (all 340 of 1-4 letters, 40 random of 5-10), the
+compiler's output is `omix.fs`'s byte for byte, and the compiled programs are right on
+n = 0, 3, 12; 13.7M interactions summed against `omix.fs`'s 796M. `omix.fs`'s first
+projection now costs 688.8M interactions summed against `mix.fs`'s 604.3M (+14%). Rung 2's
+`run.sh` passes with the fix, and step 3b (L = 1-4) gives compilers of the same sizes and
+the same interaction counts as the table above. After review, the division has six entries
+(leave-one-out: each is needed; `OFFLINE.md`): 50 s, 22 passes, and 13.6M interactions
+summed over the 380 programs. Not yet rung 3: one subject (micro2), and no comparison with
+`tsk.fs`.
+
+## Net reduction with an open port (2026-12-06)
+
+The Poet's idea 8 (no `mix` at all): reduce the interpreter's net with the program fixed
+and n left as a free port, and read the normal form as the compiled program. Files:
+`netpe/` (`run.sh`, `openport.py`, `micro3.fs`, `results.log`).
+
+**The IVM itself cannot.** `ivm run` refuses a net with an unconnected wire
+(`DisconnectedWire`), and it prints nothing of the net it ends with. The test therefore
+uses `inets`, which follows the IVM's rules (inets' own tests hold it to `ivm run`'s output
+and interaction counts on thirteen programs; inets README), accepts free ports and prints the final net.
+
+**The subject.** `micro3.fs` is `micro2.fs` with the program `iids` built as a literal list
+instead of read with `KEY` (`inets` has no `read_char`), and words that take n on the stack.
+
+**Results**, each a normal form with nothing left to reduce:
+- `SPEC` (`P RUNP`) with n free: 245 interactions, leaving `out = (n + 1 + 1) * 2`, then
+  duplicated and squared. No trace of the interpreter is left: this is the first
+  projection, by plain reduction.
+- `SPECP` (`P RUNP .`) with n free: 248 interactions. The same arithmetic, then the first
+  comparison in `.` (`n < 10`) waits on n, leaving a branch whose arms are references to
+  `.`'s own continuation nets. Code after a test on a free value stays unspecialized.
+- `RUNP` with the program and n free: 4 interactions. It stops at the first test of the
+  list's tag. With the program free, every branch of the interpreter waits on it, so
+  reduction does nothing toward the second projection.
+
+**What it shows.** Where the interpreter's control depends only on the program, reducing
+its net with the run-time input open is a complete first projection for micro, at a
+cost of a few hundred interactions. It confirms S2's finding from the other side: what
+reduction lacks is a residual for code after a dynamic test, and it lacks it most
+for the second projection, where nearly everything is a dynamic test. The residual is a
+net, not L0 text, so it has no object language to feed back to `mix` or to `tsk`. It does
+not show what happens when the interpreted program loops on run-time data (micro's
+programs cannot), where the arms would refer to the interpreter's own words.

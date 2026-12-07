@@ -1,0 +1,53 @@
+Rung 3, step 4b (OFFLINE.md), 2026-12-06. IVM = english-ivy/vendor/vine/target/release/ivm.
+
+./run-step4.sh first
+first projection: 340 same as mix.fs, 0 differ
+interactions, summed: omix.fs 688839449, mix.fs 604256641
+
+./run-step4.sh second
+exit 0, 45 s,   445855 bytes out
+trace: pass 21 memo 57 defs 53 changed False bottom False
+
+./run-step4.sh check
+380 programs: compiler's output same as omix.fs's; compiled runs checked on n = 0, 3, 12
+interactions, summed: compiler 13715589, omix.fs 796464848
+
+Regression, mix.py with the keep fix in place():
+spike/rung2/run.sh: exit 0, no FAIL
+./run-step3b.sh 1..4:
+compiler for 1 letters:   126076 bytes, 5 s (\ mix: 3 passes, 3 restarts, 4 memo keys, 0 generalizations)
+4 programs: output same as mix.fs's, compiled runs checked on n = 0, 3, 12
+interactions, summed: compiler 32925, mix.fs 5575745
+compiler for 2 letters:   218943 bytes, 6 s (\ mix: 3 passes, 3 restarts, 4 memo keys, 0 generalizations)
+16 programs: output same as mix.fs's, compiled runs checked on n = 0, 3, 12
+interactions, summed: compiler 189891, mix.fs 24559088
+compiler for 3 letters:   443762 bytes, 8 s (\ mix: 3 passes, 3 restarts, 4 memo keys, 0 generalizations)
+64 programs: output same as mix.fs's, compiled runs checked on n = 0, 3, 12
+interactions, summed: compiler 1087273, mix.fs 107393104
+compiler for 4 letters:   776917 bytes, 12 s (\ mix: 3 passes, 3 restarts, 4 memo keys, 0 generalizations)
+256 programs: output same as mix.fs's, compiled runs checked on n = 0, 3, 12
+interactions, summed: compiler 6019507, mix.fs 466728704
+
+After review (2026-12-06), six-entry division (REVONTO-IN:1 and REVONTO-D:1 dropped):
+./run-step4.sh second
+exit 0, 50 s,   446093 bytes out
+trace: pass 22 memo 61 defs 58 changed False bottom False
+./run-step4.sh check
+380 programs: compiler's output same as omix.fs's; compiled runs checked on n = 0, 3, 12
+interactions, summed: compiler 13628281, omix.fs 796464848
+./run-step4.sh first
+first projection: 340 same as mix.fs, 0 differ
+interactions, summed: omix.fs 688839449, mix.fs 604256641
+
+Step 5's omix.fs (SRAW/SNUM annotations, self-describing opaque values, SETTLE field-7 fix),
+micro2a with SRAW (2026-12-06), all under memcap:
+./run-step4.sh first: 340 same as mix.fs; omix.fs 744464313, mix.fs 604256641
+./run-step4.sh second: exit 0, 54 s, 413154 bytes; pass 24 memo 60 defs 58 changed False bottom False; peak 1989 MB
+./run-step4.sh check: 380 of 380 programs; compiler 13493001, omix.fs 862575140
+./run-step5.sh first: 8 of 8 same as mix.fs's; omix.fs 1981461828, mix.fs 1962152749
+
+2026-12-07, omix.fs with STASH (placement/GC/INST-ALL), mix.py with bounded caches and DIV paths:
+./run-step5.sh first: 8 of 8 same as mix.fs's; omix.fs 2050800457, mix.fs 1962152749
+./run-step4.sh first: 340 same as mix.fs; omix.fs 1074921549 (744464313 before STASH)
+./run-step4.sh second: pass 24 memo 51 defs 49 changed False bottom False; peak 292 MB (1989 before)
+./run-step4.sh check: 380 of 380 programs; compiler 13199337, omix.fs 1263944046

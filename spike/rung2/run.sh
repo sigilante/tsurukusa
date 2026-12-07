@@ -27,7 +27,7 @@ O=${O:-out}
 command -v "$IVM" >/dev/null || { echo "no ivm: set IVM"; exit 2; }
 T=../../boot/tsk.iv
 REFUSE_grows='grows in structure'
-CASES="fib evenodd sumsq rotover counter counters twins keys grows"
+CASES="fib evenodd sumsq rotover counter counters twins keys grows keepjoin"
 mkdir -p $O
 fail=0
 # run NET INPUT TAG: prints "OUTPUT TOTAL"; OUTPUT has newlines removed
@@ -37,10 +37,14 @@ run() { out=$(printf "$2" | timeout $LIMIT "$IVM" run -d "$1" 2> "$1.$3.stats" |
         grep -q Total "$1.$3.stats" && echo "$out $(awk '/Total/ {print $2}' "$1.$3.stats")" || echo "timeout"; }
 compile() { "$IVM" run --no-stats "$T" < "$1" > "$1.iv"; ! grep -q '^//' "$1.iv"; }
 nof() { echo "${1% *}"; }    # the output part of "OUTPUT TOTAL"
-nval() { case $1 in counter|counters|twins|grows) echo 7;; keys) echo 20;; *) echo 20;; esac; }
+nval() { case $1 in counter|counters|twins|grows) echo 7;; keepjoin) echo 1;; keys) echo 20;; *) echo 20;; esac; }
 tot() { echo "${1##* }" | tr -d '_'; }    # the Total part of "OUTPUT TOTAL"
+# Cases exempt from the cost rule, each with its reason. keepjoin: a test of correctness at a
+# join; its residual copies a kept slot with PAIR/UNPAIR where the source moves it with
+# ROT DUP, which settle may not do to a kept slot (1 interaction more on the toy path).
+NOCOST="keepjoin"
 check() { # name, expected output, then "label value" pairs; the first is the direct compile,
-          # and a pair labelled "residual" must not cost more than it
+          # and a pair labelled "residual" must not cost more than it (unless in NOCOST)
   name=$1; want=$2; shift 2; line=$(printf '%-9s' "$name"); ok=1; base=""; why=""
   while [ $# -gt 0 ]; do
     line="$line | $1: $2"
@@ -50,7 +54,8 @@ check() { # name, expected output, then "label value" pairs; the first is the di
       timeout) ok=0; why="timeout";;
       *) [ "$(nof "$2")" = "$want" ] || { ok=0; why="output"; }
          [ -z "$base" ] && base=$(tot "$2")
-         if [ "$1" = residual ] && [ -n "$base" ] && [ "$(tot "$2")" -gt "$base" ] 2>/dev/null; then ok=0; why="cost"; fi;;
+         case " $NOCOST " in *" $name "*) ;; *)
+         if [ "$1" = residual ] && [ -n "$base" ] && [ "$(tot "$2")" -gt "$base" ] 2>/dev/null; then ok=0; why="cost"; fi;; esac;;
     esac
     shift 2
   done
