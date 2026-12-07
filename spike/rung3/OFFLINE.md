@@ -551,3 +551,14 @@ Poet's idea 2. Smallest step first: the call-free toy (toyra-nc.fs), prototyped 
   and 1 crashes the same way in both, emitting an invalid character, so the harness counted 2
   as wrong on the panic text). The compiler took 4.9M interactions for the 6 cases where tl.fs
   took 2.4G, about 490 times fewer. Next: the full toy (CALL), then the comparison with tsk.fs.
+- **The second projection works on the full toy (CALL).** Same division, annotations for
+  memo points READ, EVAL and CONCAT: 17 passes, 91 memo keys, 0 generalizations, 257 s, peak
+  444 MB; compiler 1.16 MB. On rung 2's 8 cases its output is byte-identical to tl.fs's first
+  projection, and the compiled programs run as the toy runs them on 28 of 28 inputs. The
+  compiler took 72M interactions for the 8 where tl.fs took 11.5G (160 times fewer).
+- Rung 3's test, a first look: the compiled programs beside omix's residuals and rung 2's
+  direct compiles (tsk on the L0 source), on n (20, 7 or 1): 3-7 KB against 0.3-1.5 KB, and
+  13-39 times the work (fib: 13.0M interactions, direct 0.35M). Cause: with S/D only, the
+  object stack is a run-time list, every program position a residual EVAL word, and CONCAT a
+  residual loop. The next precision step is the one bta.py set aside: a partially static object
+  stack (a static spine of D items, as omix had), so the compiled code keeps values on the stack.
