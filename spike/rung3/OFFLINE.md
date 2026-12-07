@@ -491,3 +491,9 @@ Poet's idea 2. Smallest step first: the call-free toy (toyra-nc.fs), prototyped 
   different values), each first-projected and run against toyra-nc.fs on n = 0, 3, 7, 12:
   24 of 24 right. The residuals carry the object stack as a run-time list (PAIR, UNPAIR),
   as the plan expected: correct, not yet tight.
+- Full toy (toyra.fs, CALL included), memo points READ, EVAL and CONCAT (CONCAT recurses on
+  the dynamic object stack, so it must be a residual word; after a residual EVAL the toy drops
+  the callee's C, so its being D costs nothing). `two/check2.sh`: the 8 rung-2 cases on 3 or 4
+  values of n each, 28 of 28 right. (tlmix.py runs in a thread with a large stack: the reader's
+  static recursion is one level per token.) Residuals are 20-47 words, the object stack a
+  run-time list. Next: the specializer in L0, then self-application.

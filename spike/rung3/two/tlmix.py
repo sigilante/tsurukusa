@@ -263,4 +263,10 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    # The reader's static recursion is one level per token of the program text: deep.
+    import threading
+    sys.setrecursionlimit(200000)
+    threading.stack_size(512 * 1024 * 1024)
+    t = threading.Thread(target=main)
+    t.start()
+    t.join()
