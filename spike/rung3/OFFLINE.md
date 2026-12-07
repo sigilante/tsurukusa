@@ -497,3 +497,7 @@ Poet's idea 2. Smallest step first: the call-free toy (toyra-nc.fs), prototyped 
   values of n each, 28 of 28 right. (tlmix.py runs in a thread with a large stack: the reader's
   static recursion is one level per token.) Residuals are 20-47 words, the object stack a
   run-time list. Next: the specializer in L0, then self-application.
+- The residual shuffles move into bta.py: with binding times known at every point, each
+  shuffle, D primitive, IF arm's end and residual word's end gets a plan (which entries to
+  lift, then a fixed DUP/SWAP/ROT/OVER/DROP sequence). tlmix.py now only lifts static values
+  and emits fixed tokens, as the L0 version will. check1 24/24, check2 28/28.

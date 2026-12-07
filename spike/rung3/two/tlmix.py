@@ -16,8 +16,6 @@ a call to the residual word for (variant, static inputs), specialized once, from
 list. Every binding time comes from the annotations.
 """
 import sys
-from collections import deque
-
 import bta
 
 M32 = 0xFFFFFFFF
@@ -29,46 +27,7 @@ class Refuse(Exception):
     pass
 
 
-# ---------------------------------------------------------------- residual shuffles
-
-def _apply(op, s):
-    if op == 'DUP' and s:
-        return s + (s[-1],)
-    if op == 'DROP' and s:
-        return s[:-1]
-    if op == 'SWAP' and len(s) >= 2:
-        return s[:-2] + (s[-1], s[-2])
-    if op == 'OVER' and len(s) >= 2:
-        return s + (s[-2],)
-    if op == 'ROT' and len(s) >= 3:
-        return s[:-3] + (s[-2], s[-1], s[-3])
-    return None
-
-
-_route = {}
-
-
-def route(start, goal):
-    """The shortest sequence of DUP DROP SWAP OVER ROT taking the labels start (bottom
-    first) to goal."""
-    key = (start, goal)
-    if key in _route:
-        return _route[key]
-    seen, q = {start: []}, deque([start])
-    while q:
-        s = q.popleft()
-        if s == goal:
-            _route[key] = seen[s]
-            return seen[s]
-        if len(seen[s]) >= 10:
-            continue
-        for op in ('SWAP', 'ROT', 'DUP', 'OVER', 'DROP'):
-            t = _apply(op, s)
-            if t is not None and len(t) <= 7 and t not in seen:
-                seen[t] = seen[s] + [op]
-                q.append(t)
-    raise Refuse(f'no shuffle from {start} to {goal}')
-
+# ---------------------------------------------------------------- lifting
 
 def lift(v, code):
     if isinstance(v, tuple):
@@ -79,16 +38,19 @@ def lift(v, code):
         code.append(str(v))
 
 
-def materialize(seg, want, code):
-    """seg: the top entries of the stack; want: for each, whether it must be D afterwards.
-    S entries to be made D are lifted and the residual top reordered. Returns the new seg."""
-    labels = tuple(i for i, e in enumerate(seg) if e == D)
-    lits = [i for i, e in enumerate(seg) if e != D and want[i]]
-    for i in lits:
+def apply_plan(st, pl, code):
+    """bta.py's plan: lift the listed entries among the top k, emit the shuffle; D after."""
+    if pl is None:
+        return
+    k, lifts, shuffle = pl
+    seg = st[len(st) - k:]
+    for i in lifts:
+        if seg[i] == D:
+            raise Refuse('plan lifts a dynamic entry')
         lift(seg[i][1], code)
-    goal = tuple(i for i, e in enumerate(seg) if e == D or want[i])
-    code.extend(route(labels + tuple(lits), goal))
-    return [D if (e == D or want[i]) else e for i, e in enumerate(seg)]
+        seg[i] = D
+    code.extend(shuffle)
+    st[len(st) - k:] = seg
 
 
 # ---------------------------------------------------------------- static primitives
@@ -141,30 +103,28 @@ class TLMix:
                     lift(e[1], code)
                 code.append('EMIT')
             elif k == 'shuf':
-                _, p, idx, _bts = it
-                n = len(idx) and max(idx) + 1
+                _, p, idx, shuffle = it
                 n = {'DUP': 1, 'DROP': 1, 'SWAP': 2, 'OVER': 2, 'ROT': 3}[p]
                 ins = st[len(st) - n:]
                 del st[len(st) - n:]
-                outs = [ins[i] for i in idx]
-                labels = tuple(i for i, e in enumerate(ins) if e == D)
-                goal = tuple(idx[j] for j, e in enumerate(outs) if e == D)
-                code.extend(route(labels, goal))
-                st.extend(outs)
+                code.extend(shuffle)
+                st.extend(ins[i] for i in idx)
             elif k == 'op':
-                _, p, bts, res, nout = it
-                n = len(bts)
-                ins = st[len(st) - n:]
-                del st[len(st) - n:]
+                _, p, n, res, nout, pl = it
                 if res == 'S':
+                    ins = st[len(st) - n:]
+                    del st[len(st) - n:]
+                    if D in ins:
+                        raise Refuse(f'annotation says static, {p} has a dynamic operand')
                     st.extend(('S', x) for x in sop(p, [e[1] for e in ins]))
                 else:
-                    materialize(ins, [True] * n, code)
+                    apply_plan(st, pl, code)
+                    del st[len(st) - n:]
                     code.append(p)
                     st.extend([D] * nout)
             elif k == 'call':
                 _, vn, memo = it
-                word, sig, outsig, body, _ = self.v[vn]
+                word, sig, outsig, body, _, _ = self.v[vn]
                 n = len(sig)
                 if not memo:
                     self.run(body, st, code)
@@ -178,25 +138,29 @@ class TLMix:
                 code.append(self.memo[key])
                 st.extend([D] * len(outsig))
             elif k == 'if':
-                _, flag, th, el, tsig, esig, msig = it
+                _, flag, th, el, tplan, eplan = it
                 f = st.pop()
                 if flag == 'S':
                     if f == D:
                         raise Refuse('annotation says static, flag is dynamic')
-                    self.run(th if f[1] else el, st, code)
-                    self.settle(st, msig, code)
+                    if f[1]:
+                        self.run(th, st, code)
+                        apply_plan(st, tplan, code)
+                    else:
+                        self.run(el, st, code)
+                        apply_plan(st, eplan, code)
                     continue
                 if f != D:
                     raise Refuse('annotation says dynamic, flag is static')
                 p0 = self.pos
                 a, ca = st[:], []
                 self.run(th, a, ca)
-                self.settle(a, msig, ca)
+                apply_plan(a, tplan, ca)
                 pa = self.pos
                 self.pos = p0
                 b, cb = st[:], []
                 self.run(el, b, cb)
-                self.settle(b, msig, cb)
+                apply_plan(b, eplan, cb)
                 if self.pos != pa:
                     raise Refuse('the arms of a dynamic IF read different static input')
                 for x, y in zip(a, b):
@@ -207,27 +171,14 @@ class TLMix:
             else:
                 raise Refuse(f'unknown item {it}')
 
-    def settle(self, st, sig, code):
-        """At THEN: the frame's top len(sig) entries made D where sig says D."""
-        n = len(sig)
-        top = st[len(st) - n:] if n else []
-        want = [b == 'D' for b in sig]
-        if any(w and e != D for w, e in zip(want, top)):
-            # lift from the lowest such entry up
-            j = min(i for i, (w, e) in enumerate(zip(want, top)) if w and e != D)
-            seg = top[j:]
-            new = materialize(seg, want[j:], code)
-            st[len(st) - n + j:] = new
-
     def residual_word(self, key):
         vn, svals = key
-        word, sig, outsig, body, _ = self.v[vn]
+        word, sig, outsig, body, _, endplan = self.v[vn]
         it = iter(svals)
         st = [D if b == 'D' else ('S', next(it)) for b in sig]
         code = []
         self.run(body, st, code)
-        if st:
-            st = materialize(st, [True] * len(st), code)
+        apply_plan(st, endplan, code)
         nin = sum(b == 'D' for b in sig)
         return self.memo[key], nin, len(outsig), code
 
