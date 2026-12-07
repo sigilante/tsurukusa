@@ -588,3 +588,48 @@ Poet's idea 2. Smallest step first: the call-free toy (toyra-nc.fs), prototyped 
   keys, the compiler's output tl.fs's on 10 of 10, 60/60 runs, compiler 15.4M against tl.fs
   5.85G interactions (381 times fewer; the 490 above was the 6 first cases alone); check4 full:
   235 s, 16 passes, 92 keys, 8 of 8, 28/28 runs, 72.2M against 11.5G (160 times fewer).
+
+## Step 7 plan: the object stack on the real stack (2026-12-07)
+
+Neal, 2026-12-07: "Proceed on the partially static object stack. Then the tsk.fs interpreter."
+
+A list with a static spine has a length the object program decides, so the BTA could no longer
+plan the residual shuffles, and a residual call's result would take its shape from the memo
+table: step 5's failure again. The Poet: do not count the items. The object stack is single-
+threaded, so it can be the residual stack itself, below the working values: a third binding
+time, R (a row). This is NOT a partially static list: items pushed are always dynamic
+(a literal becomes a residual literal; no folding across the object stack), and the subject
+must say which words are its stack's. It is what a direct compile does.
+
+- Layout: R at the bottom, then the D entries in abstract order, wherever R is abstractly.
+- The subject's stack words are annotated, as SKEY is: open, push, pop, close. Pop exposes R's
+  top item, push gives the lowest D entry to R; each emits only a planned shuffle.
+- R may not be copied, dropped or joined with anything but R. A residual call that takes R may
+  have no other D entry outstanding. A word that works on R is cloned by the number of D entries
+  its callers hold (they lie between R and its own).
+- Only a residual word's header needs the widths: the memo word takes the callee's ins and
+  outs as static arguments. They are trusted here and checked by tsk, which refuses a residual
+  whose effects are wrong.
+- To the inner R is one more entry tagged dynamic, so tl.fs gains no shapes and no joins.
+
+Order: the toy in tlmix.py; tl.fs; self-application; then tsk.fs's interpreter, whose state is
+a pair ( stack . ( items . defs ) ), so the BTA will also need pairs of binding times.
+
+Measured first: memo points by call site (bta.py: CALLER>WORD) instead of by word, S/D only:
+7 residual words for fib instead of 30, 6.9M interactions instead of 13.0M.
+
+## Step 7 log
+
+- 2026-12-07 (branch rung3d; PR #6 is steps 3c to 6). bta.py rewritten with R and with pairs of
+  binding times (PAIRS=k), which it flattens: each leaf is an entry of the inner's stack, PAIR
+  and UNPAIR of such a pair are nothing, a shuffle moves leaves. Without ROW and PAIRS the
+  residuals of step 6 are unchanged (9 compared, byte for byte). The inner gains two items, a
+  general permutation and a general emit, and header widths: tlmix.py, tl.fs.
+- The toy: `two/toys.fs` (mktoys.py), its stack words marked, CALLEE the memo point, program
+  text with each word's outs (progtext2.py). `two/check5.sh`: 8 cases, 28 of 28 runs right, and
+  each residual within 3 interactions of the direct compile (fib on 20: 350,382 against
+  350,385; step 6 took 13.0M). The residual is the source program with SWAP SWAP pairs left in,
+  so about twice its text. Without PAIRS=1 counters took 444 against 425: the toy's ROT packs a pair.
+- Self-application, step 6's division unchanged: 470 s, 12 passes, 111 keys. `check4.sh row`:
+  the compiler's output is tl.fs's on 11 of 11 (3, cases-r/, written for this), 46 of 46 compiled
+  runs agree with the toy; 40.5M interactions against 13.0G, 322 times fewer.

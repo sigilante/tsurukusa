@@ -2,6 +2,8 @@
 # Step 6 (OFFLINE.md): the second projection with the offline inner, and the compiler it makes.
 #   ./check4.sh nc      the call-free toy (toyra-nc.fs, memo point READ), on cases/ and cases-x/
 #   ./check4.sh full    the full toy (toyra.fs, memo points READ EVAL CONCAT), on rung 2's 8 cases
+#   ./check4.sh row     the toy with its object stack on the residual stack (toys.fs, step 7),
+#                       on rung 2's 8 cases and the 3 of cases-r/ (written for this check)
 # For each: bta.py's annotations; mix.py(tl.fs, MAIN, 0, annotations) with the division DIV
 # below (capped at CAP seconds, default 1800, under memcap); the compiler compiled by tsk; then
 # for each program, the compiler's output against tl.fs's first projection (byte for byte),
@@ -27,7 +29,9 @@ DIV=$DIV,LIFT:0.1,LIFT:0.2,LIFT:0.3,LIFT:0.4,LIFT:0.5,LIFT:0.6,LIFT:0.8,LIFT:0.9
 case ${1:-nc} in
 nc) SUBJ=../toyra-nc.fs MEMO=READ O=out/s6;;
 full) SUBJ=../toyra.fs MEMO=READ,EVAL,CONCAT O=out/s6f;;
-*) echo "usage: check4.sh nc|full"; exit 2;;
+row) SUBJ=toys.fs MEMO=READ,CALLEE:2:3,ROW=S0/PUSH/POP/S-END,PAIRS=1 O=out/s7
+  (cd .. && python3 mktoyra.py > /dev/null); python3 mktoys.py;;
+*) echo "usage: check4.sh nc|full|row"; exit 2;;
 esac
 mkdir -p $O
 tot() { awk '/Total/ {gsub(/_/, "", $2); print $2}' "$1"; }
@@ -59,6 +63,13 @@ one() {   # program-text-file n...
 }
 if [ ${1:-nc} = nc ]; then
   for f in cases/*.txt cases-x/*.txt; do one $f 0 1 3 5 7 12; done
+elif [ $1 = row ]; then
+  for c in fib evenodd sumsq rotover counter counters twins keepjoin; do
+    python3 progtext2.py ../../rung2/cases/$c.fs E > $O/$c.txt
+    case $c in counter|counters|twins) one $O/$c.txt 0 3 7;; keepjoin) one $O/$c.txt 0 1 2;;
+      *) one $O/$c.txt 0 3 12 20;; esac
+  done
+  for f in cases-r/*.fs; do c=$(basename $f .fs); python3 progtext2.py $f E > $O/$c.txt; one $O/$c.txt 0 1 5 8 26 100; done
 else
   for c in fib evenodd sumsq rotover counter counters twins keepjoin; do
     case $c in counter|counters|twins) one ../out/s5/$c.txt 0 3 7;; keepjoin) one ../out/s5/$c.txt 0 1 2;;

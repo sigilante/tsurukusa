@@ -30,7 +30,7 @@
 \   6 nonzero where static input may not be read: the depth of dynamic IFs, plus 1 inside a
 \     residual word (used only for error 4)
 \   7 the annotated program ( variants . memos )
-\   8 the residual words (a list of ( rid . ( nind . ( nout . code ) ) ))
+\   8 the residual words (a list of ( rid . ( nin . ( nout . code ) ) ))
 \   9 the abstract stack's values (top first: a static value, or 0 for a dynamic entry)
 
 \ ---- Basics ----
@@ -146,6 +146,15 @@
 \ ( p . ( res . plan ) ).
 : I-OP ( Z x -- Z ) UNPAIR UNPAIR SWAP IF D-OP ELSE DROP S-OP THEN ;
 
+\ ( ( plan . codes ) . ( k . nout ) ): the plan, k entries off, the codes, nout dynamic ones on.
+: I-EMITN ( Z x -- Z )
+  UNPAIR -ROT UNPAIR -ROT PLAN ROT UNPAIR -ROT APOPN DROP ROT CODES SWAP DPUSHN ;
+\ ( ( k . js ) . codes ): the top k entries become those js places from the top, deepest first.
+: PICKS ( Z l js -- Z )
+  NIL? IF DROP DROP
+  ELSE UNCONS ROT SWAP PAIR SWAP OVER UNPAIR DROP SWAP NTH ROT SWAP APUSH SWAP UNPAIR PICKS THEN ;
+: I-PERM ( Z x -- Z ) UNPAIR -ROT UNPAIR -ROT APOPN ROT PICKS SWAP CODES ;
+
 \ ---- Input and output ----
 : I-SKEY ( Z -- Z ) 6 Z@ IF 4 ERR THEN KEY SNUM APUSH ;
 : I-KEY ( Z -- Z ) 19 TPRIM DENT APUSH ;
@@ -230,12 +239,14 @@ DEFER SPEC ( Z items -- Z )
   ELSE DUP 3 = IF DROP DROP I-SKEY
   ELSE DUP 4 = IF DROP DROP I-KEY
   ELSE DUP 5 = IF DROP I-EMIT
-  ELSE 6 = IF I-CALL
-  ELSE I-IF THEN THEN THEN THEN THEN THEN THEN ;
+  ELSE DUP 6 = IF DROP I-CALL
+  ELSE DUP 7 = IF DROP I-IF
+  ELSE 8 = IF I-EMITN
+  ELSE I-PERM THEN THEN THEN THEN THEN THEN THEN THEN THEN ;
 : SPEC ( Z items -- Z ) NIL? IF DROP ELSE UNCONS -ROT ITEM SWAP SPEC THEN ;
 
 \ ---- Residual words ----
-\ hdr = ( rid . ( nind . nout ) ); the code is Z's.
+\ hdr = ( rid . ( nin . nout ) ); the code is Z's.
 : DEF+ ( hdr Z -- Z )
   1 Z@ ROT UNPAIR ROT SWAP UNPAIR ROT PAIR PAIR PAIR OVER 8 FLD CONS 8 FLD! ;
 \ The frame of a residual word: its inputs, from its signature and static values, bottom first.
@@ -243,12 +254,18 @@ DEFER SPEC ( Z items -- Z )
   SWAP NIL? IF DROP DROP NIL
   ELSE UNCONS ROT ROT IF FRAME DENT SWAP CONS
     ELSE UNCONS ROT SWAP FRAME SWAP SENT SWAP CONS THEN THEN ;
+\ The residual word's inputs and outputs: its D slots, and the row's widths if it takes the row
+\ (static inputs of the word, at 1 + their place among svals; 0 for none).
+: WID ( svals i -- n ) DUP 0= IF NIP ELSE 1 - NTH NUM THEN ;
+: IO ( svals v -- io )
+  OVER OVER 8 FLD WID OVER 6 FLD + -ROT DUP 9 FLD ROT SWAP WID SWAP 7 FLD + PAIR ;
 \ Specialize variant v (static) for its static inputs svals, as residual word rid.
 : SPEC-V ( Z svals rid v -- Z )
-  PAIR SWAP ROT SWAP ROT DUP UNPAIR NIP 1 FLD ROT FRAME REV ROT SWAP ST!
+  PAIR OVER OVER UNPAIR SWAP -ROT IO PAIR SWAP UNPAIR NIP PAIR
+  SWAP ROT SWAP ROT DUP UNPAIR NIP 1 FLD ROT FRAME REV ROT SWAP ST!
   NIL 1 FLD! 1 6 FLD!
   OVER UNPAIR NIP 4 FLD SPEC OVER UNPAIR NIP 5 FLD PLAN
-  SWAP UNPAIR DUP 6 FLD SWAP 2 FLD PAIR PAIR SWAP DEF+ ;
+  SWAP UNPAIR DROP SWAP DEF+ ;
 \ The Trick: a pending word's vid comes from the memo table, but it is one of the memo
 \ variants ms, a static list of ( vid . variant ); find it, and specialize with it static.
 : TRICK ( Z Q vid ms -- Z )
