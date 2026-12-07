@@ -663,3 +663,11 @@ Measured first: memo points by call site (bta.py: CALLER>WORD) instead of by wor
 - Not shown: the generated compiler on tsk.fs itself (28 KB). It was stopped at 3000 s with no
   output (840 MB). The largest of the 63 programs is far smaller. Suspected, not measured: a memo
   key holds the whole program (defs), and every lookup compares it with every entry's.
+- Scope of the 63 programs: the largest is 683 bytes.
+- Regressions after step 7's changes to bta.py, tl.fs and mix.py: check1 24/24, check2 28/28,
+  check3 14/14 and 52/52, check4 nc 10/10 and 60/60, full 8/8 and 28/28, row 11/11 and 46/46; rung
+  2's run.sh 178 ok, 0 FAIL, 62 of 63 residuals byte for byte those of out-fix. The other, keys, has
+  two words' numbers exchanged. Not from these changes: mix.py numbers residual words in the order
+  of a Python set, so the numbering depends on the hash seed. With PYTHONHASHSEED 0 to 5, rung3c's
+  mix.py and this one agree on each seed, and both give two numberings across them. Open: rung 4's
+  test compares text byte for byte, so this must be made deterministic before it.
