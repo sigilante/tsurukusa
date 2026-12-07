@@ -2,18 +2,27 @@
 """Rung 3, step 6 (OFFLINE.md): a two-level specializer for L0 that follows bta.py's
 annotations and nothing else.
 
-    tlmix.py PROGRAM.fs MEMO,WORDS STATIC_INPUT > residual.fs
+    tlmix.py PROGRAM.fs MEMO,WORDS STATIC_INPUT_FILE > residual.fs
 
-The first projection of PROGRAM's MAIN, with STATIC_INPUT read by SKEY (past its end SKEY
-gives 4294967295) and KEY residual. The residual program is printed as mix.py prints one:
-DEFER lines, then one word per memo key; MAIN is the entry.
+The first projection of PROGRAM's MAIN, with the contents of STATIC_INPUT_FILE read by SKEY
+(past its end SKEY gives 4294967295) and KEY residual. The residual program is printed as
+mix.py prints one: DEFER lines, then one word per memo key; MAIN is the entry.
 
 The abstract stack holds ('S', value) or ('D',); a static value is a number or ('P', a, b).
 The residual stack holds exactly the D entries, in order. A shuffle emits the residual
-shuffle of its D entries; a D primitive brings its operands to the top, lifting S ones; a
-dynamic IF specializes both arms, whose static values must agree at THEN; a memo call emits
-a call to the residual word for (variant, static inputs), specialized once, from a pending
-list. Every binding time comes from the annotations.
+shuffle bta.py planned for it; a D primitive applies its plan (lift the S operands, then a
+fixed shuffle) and is emitted; a dynamic IF specializes both arms, whose static values must
+agree at THEN; a memo call emits a call to the residual word for (variant, static inputs),
+specialized once, from a pending list taken last in, first out (as tl.fs does, so that the
+two number residual words alike). Every binding time comes from the annotations.
+
+Refusals (exit with "tlmix: ..."): a residual word reads static input; the arms of a dynamic
+IF read different static input or disagree on a static value; an annotation contradicted
+by a value (static flag dynamic, or the reverse); UNPAIR of a static number; arithmetic on a
+static pair; a static /MOD by zero.
+
+It runs in a thread with a 512 MB stack and a recursion limit of 200000: the toy's reader
+recurses once per token of the program text, and the specializer follows it.
 """
 import sys
 import bta
@@ -204,20 +213,28 @@ def render(defs):
     return '\n'.join(out) + '\n'
 
 
-def main():
+def main(out):
+    """Run the specialization; out collects the refusal, if any (the thread cannot exit)."""
     prog, memo, inp = sys.argv[1], sys.argv[2].split(','), open(sys.argv[3]).read()
     v = bta.analyze(open(prog).read(), memo)
     try:
         sys.stdout.write(render(TLMix(v, inp).specialize()))
     except Refuse as e:
-        sys.exit(f'tlmix: {e}')
+        out.append(f'tlmix: {e}')
+    except BaseException as e:      # bta.py's SystemExit, a RecursionError, ...
+        out.append(f'tlmix: {type(e).__name__}: {e}')
 
 
 if __name__ == '__main__':
-    # The reader's static recursion is one level per token of the program text: deep.
+    # The reader's static recursion is one level per token of the program text: deep. A
+    # SystemExit raised in a thread is ignored, so the refusal is passed back and the main
+    # thread exits with it (status 1, the message on stderr).
     import threading
     sys.setrecursionlimit(200000)
     threading.stack_size(512 * 1024 * 1024)
-    t = threading.Thread(target=main)
+    err = []
+    t = threading.Thread(target=main, args=(err,))
     t.start()
     t.join()
+    if err:
+        sys.exit(err[0])

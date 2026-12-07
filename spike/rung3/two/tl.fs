@@ -1,11 +1,15 @@
 \ tl.fs: the offline inner in L0 (rung 3, step 6; OFFLINE.md). tlmix.py's algorithm, in the
 \ part of L0 an online outer can fold: it follows bta.py's annotations, and decides nothing
-\ from the values it computes except at the subject's static IFs.
+\ from the values it computes except at the subject's static IFs and in the memo table's
+\ lookup (and the driver's Trick, which only finds which static variant a pending word is).
+\ An unfolded callee sees only its inputs (HIDE, UNHIDE), so an outer mix's keys hold one
+\ frame at a time; the abstract stack is two lists, tags and values, so an outer division can
+\ keep the tags static and the values dynamic (both for self-application; OFFLINE.md).
 \
 \ Input: bta.py's encoding of the annotated subject (bta.py PROGRAM MEMO --enc: numbers, N C
 \ P, then ;), then the subject's own input: SKEY reads it statically, KEY is residual.
 \ Output: the residual program, its words named X1, X2, ... and the entry MAIN; a line
-\ "// error n" first if the specialization was refused (n below).
+\ "// error n" alone, and no residual, if the specialization was refused (n below).
 \
 \ Values. A static value is tagged: ( 0 . n ) a number, ( 1 . ( a . b ) ) a pair. An entry
 \ of the abstract stack is ( 0 . sv ) static or ( 1 . 0 ) dynamic; the residual stack holds
@@ -14,14 +18,20 @@
 \ Primitive codes: 6 DUP 7 DROP 8 SWAP 9 OVER 10 ROT 11 + 12 - 13 * 14 = 15 < 16 /MOD
 \ 17 PAIR 18 UNPAIR 19 KEY 20 EMIT.
 \
-\ The state Z is a record ( f0 . ( f1 . ... ( f9 . 0 ) ) ): 0 the abstract stack's tags (a
-\ list, top first; its values in field 9), 1 the residual code (a list, last token first), 2 the memo table (a list of
-\ ( ( vid . svals ) . rid )), 3 the pending entries (the same), 4 the next rid, 5 the error
-\ (0 none; 2 a static pair used as a number, 3 UNPAIR of a static number, 4 SKEY under a
-\ dynamic IF, 5 the arms of a dynamic IF disagree on a static value, 6 a pending word not
-\ among the memo variants), 6 the depth of dynamic IFs, 7 the annotated program
-\ ( variants . memos ), 8 the residual words (a list of ( rid . ( nind . ( nout . code ) ) )),
-\ 9 the abstract stack's values (top first).
+\ The state Z is a record ( f0 . ( f1 . ... ( f9 . 0 ) ) ):
+\   0 the abstract stack's tags (a list, top first; 0 S, 1 D); its values are field 9
+\   1 the residual code (a list, last token first)
+\   2 the memo table (a list of ( ( vid . svals ) . rid ))
+\   3 the pending entries (the same)
+\   4 the next rid
+\   5 the error: 0 none, 1 unused, 2 a static pair used as a number, 3 UNPAIR of a static
+\     number, 4 SKEY under a dynamic IF or in a residual word, 5 the arms of a dynamic IF
+\     disagree on a static value, 6 a pending word not among the memo variants
+\   6 nonzero where static input may not be read: the depth of dynamic IFs, plus 1 inside a
+\     residual word (used only for error 4)
+\   7 the annotated program ( variants . memos )
+\   8 the residual words (a list of ( rid . ( nind . ( nout . code ) ) ))
+\   9 the abstract stack's values (top first: a static value, or 0 for a dynamic entry)
 
 \ ---- Basics ----
 : NIP ( a b -- b ) SWAP DROP ;
@@ -236,7 +246,7 @@ DEFER SPEC ( Z items -- Z )
 \ Specialize variant v (static) for its static inputs svals, as residual word rid.
 : SPEC-V ( Z svals rid v -- Z )
   PAIR SWAP ROT SWAP ROT DUP UNPAIR NIP 1 FLD ROT FRAME REV ROT SWAP ST!
-  NIL 1 FLD! 0 6 FLD!
+  NIL 1 FLD! 1 6 FLD!
   OVER UNPAIR NIP 4 FLD SPEC OVER UNPAIR NIP 5 FLD PLAN
   SWAP UNPAIR DUP 6 FLD SWAP 2 FLD PAIR PAIR SWAP DEF+ ;
 \ The Trick: a pending word's vid comes from the memo table, but it is one of the memo
@@ -288,6 +298,10 @@ DEFER SPEC ( Z items -- Z )
   NIL? IF DROP
   ELSE UNCONS SWAP 58 EMIT SP DUP .HDR SP UNPAIR NIP UNPAIR NIP UNPAIR NIP REV .CODE
     59 EMIT NL .DEFS THEN ;
-: PRINT ( Z -- ) 5 Z@ IF 47 EMIT 47 EMIT SP 5 Z@ . NL THEN 8 FLD DUP .DEFERS .DEFS ;
+\ A refused specialization prints only "// error n", so that nothing downstream mistakes a
+\ partial residual for a program.
+: PRINT ( Z -- )
+  5 Z@ IF 47 EMIT 47 EMIT SP 101 EMIT 114 EMIT 114 EMIT 111 EMIT 114 EMIT SP 5 Z@ . NL DROP
+  ELSE 8 FLD DUP .DEFERS .DEFS THEN ;
 
 : MAIN ( -- ) NIL KEY RD UNCONS DROP MKZ ROOT DRIVE PRINT ;

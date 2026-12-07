@@ -1,6 +1,7 @@
 #!/bin/sh
 # Step 6 check (OFFLINE.md): tlmix.py's first projection of toyra-nc.fs on each call-free case
 # runs as toyra-nc.fs runs the case, for n = 0, 3, 7, 12. Needs IVM and ../../../boot/tsk.iv.
+# A refusal by tlmix.py (exit 1) is reported and counted wrong. About a minute.
 set -u
 cd "$(dirname "$0")"
 IVM=${IVM:-ivm}

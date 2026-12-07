@@ -1,7 +1,13 @@
 #!/bin/sh
 # Step 6 check (OFFLINE.md): tl.fs, the offline inner in L0, on IVM, gives tlmix.py's residual
-# (residual words renamed WORD-k -> Xk, lines in any order; both take pending words last in, first out) for the call-free cases and the
-# full toy's cases, and the residual runs as the toy runs the program. Needs IVM and memcap.
+# (residual words renamed WORD-k -> Xk, lines in any order; both take pending words last in,
+# first out) for the call-free cases and the full toy's cases, and the residual runs as the toy
+# runs the program. The runs use tl.fs's
+# residual only; tlmix.py's is checked through the comparison. Needs IVM, gtimeout, memcap
+# (a local 4 GB cap; any equivalent, or none) and rung 2's case texts in ../out/s5 (made by
+# ../run-step5.sh). RUNCAP (tl.fs's cap per case, default 600 s) and CASES (the full toy's
+# cases) may be set. About 3 minutes. norm renames tlmix.py's WORD-k to tl.fs's Xk and sorts
+# the lines, so the comparison holds up to the order of definitions.
 set -u
 cd "$(dirname "$0")"
 IVM=${IVM:-ivm}
@@ -17,7 +23,7 @@ norm() { perl -pe 's/\b[A-Z][A-Z0-9?@!~-]*-(\d+)\b/X$1/g' "$1" | sort; }
 same=0 diff=0 ok=0 bad=0 tot=0
 one() {   # case-file subject memo ann direct ns
   c=$(basename $1 .txt)
-  gtimeout 120 memcap python3 tlmix.py $2 $3 $1 > $O/py-$c.fs 2> /dev/null
+  gtimeout 120 memcap python3 tlmix.py $2 $3 $1 > $O/py-$c.fs 2> $O/py-$c.err || echo "$c: tlmix.py refused: $(tail -1 $O/py-$c.err)"
   (cat $4 $1) | gtimeout ${RUNCAP:-600} "$IVM" run $O/tl.iv > $O/l-$c.fs 2> $O/l-$c.st
   t=$(awk '/Total/ {gsub(/_/, "", $2); print $2}' $O/l-$c.st); tot=$((tot + ${t:-0}))
   if [ "$(norm $O/py-$c.fs)" = "$(norm $O/l-$c.fs)" ] && [ -s $O/l-$c.fs ]; then same=$((same + 1))

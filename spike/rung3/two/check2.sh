@@ -1,7 +1,9 @@
 #!/bin/sh
 # Step 6 check (OFFLINE.md): tlmix.py's first projection of the full toy (toyra.fs, memo
 # points READ EVAL CONCAT) on rung 2's toy cases (../out/s5/CASE.txt, made by
-# ../run-step5.sh) runs as toyra.fs runs the case, on n. Needs IVM and memcap.
+# ../run-step5.sh) runs as toyra.fs runs the case, on n. Needs IVM, gtimeout and memcap (a
+# local 4 GB cap; any equivalent, or none). A refusal by tlmix.py (exit 1) is reported and
+# counted wrong. About a minute.
 set -u
 cd "$(dirname "$0")"
 IVM=${IVM:-ivm}

@@ -1,0 +1,13 @@
+# The call-free test programs (step 6): directory, name, source for progtext0.py.
+# cases/ are the ones the specializers were developed on; cases-x/ were written after the
+# compiler was made, to test it on programs it had not seen. mkcases.sh writes them all.
+cases nc1 DUP 5 < IF 48 ELSE 65 THEN + EMIT
+cases nc2 DUP * 10 /MOD 48 + EMIT 48 + EMIT
+cases nc3 DUP 5 < IF DUP 2 < IF 65 ELSE 66 THEN ELSE DUP 8 < IF 67 ELSE 68 THEN THEN EMIT
+cases nc4 1 2 ROT OVER SWAP - + + 60 + EMIT
+cases nc5 DUP 3 = IF 1 ELSE 2 THEN + 48 + EMIT
+cases nc6 DUP DUP 4 < IF 2 * ELSE 3 * THEN SWAP 1 + SWAP 48 + EMIT 48 + EMIT
+cases-x x1 DUP 2 < IF DUP 1 < IF 70 ELSE 71 THEN ELSE DUP 6 < IF DUP 4 < IF 72 ELSE 73 THEN ELSE DUP 9 < IF 74 ELSE 75 THEN THEN THEN EMIT DROP
+cases-x x2 3 OVER OVER * ROT ROT + - DUP 0 < IF 1 ELSE 2 THEN 48 + EMIT 7 /MOD + + 50 + EMIT
+cases-x x3 DUP DUP DUP * * 100 /MOD SWAP DROP 10 /MOD 48 + EMIT 48 + EMIT DUP 5 = IF 33 EMIT ELSE 46 EMIT THEN
+cases-x x4 1 2 3 ROT ROT SWAP OVER - - DUP = IF 65 ELSE 66 THEN EMIT DUP 3 < IF DUP 1 + ELSE DUP 1 - THEN 48 + EMIT 48 + EMIT

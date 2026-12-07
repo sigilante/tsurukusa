@@ -12,9 +12,15 @@ with a D operand is D. At THEN the arms' signatures are joined (S with D is D). 
 dependence is ignored: a static value set under a dynamic IF stays static, and the
 specializer checks that both arms agree on it.
 
-annotate() returns the annotated, cloned program, which tlmix.py follows. Every residual
-stack shuffle is worked out here, since binding times are known at every point; the
-specializer only lifts static values and emits fixed tokens.
+analyze(src, memo) (which runs BTA.annotate()) returns the annotated, cloned program, which
+tlmix.py follows; encode() writes it as text for tl.fs (its docstring gives the format).
+Every residual stack shuffle is worked out here, since binding times are known at every
+point; the specializer only lifts static values and emits fixed tokens. Shuffles are found
+by breadth-first search over DUP DROP SWAP OVER ROT, to 10 steps on stacks of at most 7.
+
+Refusals (exit with "bta: ..."): IF arms that leave different depths; a word that leaves
+more or fewer items than its effect declares; an unknown primitive or item; a shuffle the
+search does not find; an item encode() cannot write (."  is not encoded).
   variants: {vname: (word, sig, outsig, items, memo, endplan)}
   a plan (k, lifts, code): over the top k entries, lift those at positions lifts (0 = the
     deepest of the k), in that order, then emit code (a residual shuffle); they are D after.

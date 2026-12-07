@@ -562,3 +562,29 @@ Poet's idea 2. Smallest step first: the call-free toy (toyra-nc.fs), prototyped 
   object stack is a run-time list, every program position a residual EVAL word, and CONCAT a
   residual loop. The next precision step is the one bta.py set aside: a partially static object
   stack (a static spine of D items, as omix had), so the compiled code keeps values on the stack.
+- Reviews (2026-12-07), the Angel (docs against code) and the Gnome (probes). Fixed:
+  - tlmix.py swallowed every refusal: its sys.exit ran in the worker thread, which ignores it,
+    so a refusal exited 0 with no output (the Gnome). Now the thread hands the refusal back and
+    the main thread exits 1 with it; check1-3 report it.
+  - tl.fs signalled a refusal with a "// n" line and then printed a wrong partial residual (the
+    Gnome). Now it prints "// error n" alone. And it did not refuse SKEY inside a residual word,
+    which tlmix.py does (the Angel): field 6 now starts at 1 there.
+  - The second projection had no committed command (the Angel): `two/check4.sh nc|full` runs
+    it, with the division written out, compiles the compiler, and checks it on every program.
+    The cases' sources are in `two/cases.txt` (`two/mkcases.sh` writes them; it regenerates
+    the committed files byte for byte).
+  - Corrections to this log: tl.fs is 293 lines with its comments, not "about 250". The
+    unseen-programs entry ran n = 0, 1, 3, 5, 7, 12 on 4 programs, 24 runs: 22 printed the
+    same and 2 (x2 on n = 0, 1) crashed the same way in both, which check4.sh now counts as
+    agreeing (thread ids aside). The 490- and 160-fold figures came from summing the IVM's
+    totals by hand; check4.sh now prints both sums.
+  - Headers of bta.py, tlmix.py, tl.fs and the check scripts brought up to date (entry point,
+    encoding pointer, search limits, refusals, pending order, the thread and its stack,
+    frame-local unfolding, the split stack, prerequisites and running times).
+  Not changed: check3 runs only tl.fs's residuals (tlmix.py's are covered by the byte
+  comparison, so a bug common to both would be caught only by the runs).
+- After the fixes, all checks on the final code: check1 24/24; check2 28/28; check3 14 of 14
+  residuals tlmix.py's, 52/52 runs (13.9G interactions); check4 nc: 367 s, 12 passes, 103
+  keys, the compiler's output tl.fs's on 10 of 10, 60/60 runs, compiler 15.4M against tl.fs
+  5.85G interactions (381 times fewer; the 490 above was the 6 first cases alone); check4 full:
+  235 s, 16 passes, 92 keys, 8 of 8, 28/28 runs, 72.2M against 11.5G (160 times fewer).
