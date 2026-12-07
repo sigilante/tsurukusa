@@ -39,7 +39,7 @@ must be built.
   a plan (k, lifts, code): over the top k entries, lift those at positions lifts (0 = the
     deepest of the k), in that order, then emit code; the lifted ones are dynamic after.
   items:
-    ('lit', n)
+    ('lit', n)                   ." is a lit and an emit for each character
     ('shuf', p, idx, code)       DUP DROP SWAP OVER ROT on single entries; code is the
                                  residual shuffle
     ('perm', k, idx, code)       the top k entries become those at positions idx (0 = the
@@ -51,7 +51,7 @@ must be built.
     ('call', vname, memo)
     ('if', flag, then, else, tplan, eplan)   each arm's plan makes its end agree with the join
 
-Refusals (exit with "bta: ..."): IF arms that leave different depths, or of which only one has
+Refusals (exit with "bta: ..."): a SPEC that names an undefined word; IF arms that leave different depths, or of which only one has
 the row; a word that leaves more or fewer items than its effect declares; a word that never
 returns; misuse of the row; more than 4 slots held over the row (a growing h); an unknown
 primitive or item; a shuffle the search does not find.
@@ -202,6 +202,9 @@ class BTA:
                 self.memo.add(w)
                 if ij:
                     self.width[w] = (int(ij[0]), int(ij[1]))
+        for w in [*self.memo, *self.row, *(w for p in self.pairs for w in p)]:
+            if w not in words:
+                refuse(f'SPEC names {w}, which the program does not define')
         self.rowwords = self.reach_row()
         self.out = {}        # (word, sig, memo, h) -> output signature (None: not known yet)
         self.keyof = {}

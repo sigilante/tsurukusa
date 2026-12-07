@@ -12,7 +12,11 @@
 # The programs: rung 2's cases (reading n), its review programs (progs/), and tests/*.fs; the
 # err_* tests, which tsk refuses, must print what tski.fs prints. ONLY=regex picks some (l0 takes
 # 1 to 30G interactions a program, so pick; second took 31 minutes on 2026-12-07, py 2, comp 2).
-# Needs IVM, gtimeout and memcap.
+# "Is tlmix.py's" (l0, comp): the same definitions, with the same numbers, once each residual word
+# NAME-n is renamed Xn; the order of the definitions is not compared. second runs mix.py with
+# MIX_DIV_GO_ON=1 (GO_ON= turns it off) and MIX_DEEP=200000.
+# Needs IVM (the ivm binary), gtimeout (GNU timeout) and memcap (caps a job's memory; MEMCAP= for
+# none).
 set -u; mode=${1:-py}
 cd "$(dirname "$0")"
 IVM=${IVM:-ivm}
@@ -53,7 +57,7 @@ case $mode in
 py)
   ok=0 bad=0 rs=0 ds=0 more=0
   for n in $names; do
-    if ! gtimeout 300 memcap python3 tlmix.py tski.fs $SPEC $O/src/$n.txt > $O/$n.fs 2> $O/$n.err; then
+    if ! gtimeout 300 ${MEMCAP-memcap} python3 tlmix.py tski.fs $SPEC $O/src/$n.txt > $O/$n.fs 2> $O/$n.err; then
       echo "$n: $(grep -v '^memcap' $O/$n.err | tail -1)"; bad=$((bad + 1)); continue; fi
     "$IVM" run --no-stats $T < $O/$n.fs > $O/$n.iv
     if grep -q '^//' $O/$n.iv; then echo "$n: residual refused: $(grep '^//' $O/$n.iv | head -1)"; bad=$((bad + 1)); continue; fi
@@ -83,7 +87,7 @@ l0)
   [ $bad = 0 ];;
 second)
   start=$(date +%s)
-  gtimeout ${CAP:-7200} env MIX_TRACE=1 MIX_DIV=$DIV MIX_DIV_GO_ON=${GO_ON-1} MIX_DEEP=200000 memcap python3 $R2/mix.py tl.fs MAIN 0 $O/ann.txt > $O/comp.fs 2> $O/comp.err
+  gtimeout ${CAP:-7200} env MIX_TRACE=1 MIX_DIV=$DIV MIX_DIV_GO_ON=${GO_ON-1} MIX_DEEP=200000 ${MEMCAP-memcap} python3 $R2/mix.py tl.fs MAIN 0 $O/ann.txt > $O/comp.fs 2> $O/comp.err
   echo "second projection: exit $?, $(( $(date +%s) - start )) s, $(wc -c < $O/comp.fs) bytes; $(grep -a '^\\ mix:\|^mix\|^[A-Z.=+-]*: ' $O/comp.err | tail -1 | cut -c1-200)";;
 comp)
   { cat $O/comp.fs; echo ': MAIN ( -- ) MAIN-0 ;'; } > $O/compiler.fs
@@ -100,7 +104,7 @@ comp)
   [ $bad = 0 ];;
 self)
   { cat ../../../tsk.fs; echo; echo RUN; } > $O/self.txt
-  gtimeout 600 memcap python3 tlmix.py tski.fs $SPEC $O/self.txt > $O/self.fs 2> $O/self.err || { tail -1 $O/self.err; exit 1; }
+  gtimeout 600 ${MEMCAP-memcap} python3 tlmix.py tski.fs $SPEC $O/self.txt > $O/self.fs 2> $O/self.err || { tail -1 $O/self.err; exit 1; }
   "$IVM" run --no-stats $T < $O/self.fs > $O/self.iv
   "$IVM" run $O/self.iv < ../../../tsk.fs > $O/self-a.iv 2> $O/a.st
   "$IVM" run $T < ../../../tsk.fs > $O/self-b.iv 2> $O/b.st

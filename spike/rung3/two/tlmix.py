@@ -221,15 +221,15 @@ def render(defs):
     out = [f'DEFER {n} {eff(i, o)}' for n, i, o, _ in defs[1:]]
     out += [f'DEFER {defs[0][0]} ( -- )']
     for n, i, o, code in defs[1:] + defs[:1]:
-        out.append(f': {n} {eff(i, o)} ' + ' '.join(code) + ' ;')
+        out.append(f': {n} {eff(i, o)} ' + ' '.join(code + [';']))
     return '\n'.join(out) + '\n'
 
 
 def main(out):
     """Run the specialization; out collects the refusal, if any (the thread cannot exit)."""
-    prog, memo, inp = sys.argv[1], sys.argv[2].split(','), open(sys.argv[3]).read()
-    v = bta.analyze(open(prog).read(), memo)
     try:
+        prog, memo, inp = sys.argv[1], sys.argv[2].split(','), open(sys.argv[3]).read()
+        v = bta.analyze(open(prog).read(), memo)
         sys.stdout.write(render(TLMix(v, inp).specialize()))
     except Refuse as e:
         out.append(f'tlmix: {e}')

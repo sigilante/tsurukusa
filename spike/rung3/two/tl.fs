@@ -1,4 +1,4 @@
-\ tl.fs: the offline inner in L0 (rung 3, step 6; OFFLINE.md). tlmix.py's algorithm, in the
+\ tl.fs: the offline inner in L0 (rung 3, steps 6 and 7; OFFLINE.md). tlmix.py's algorithm, in the
 \ part of L0 an online outer can fold: it follows bta.py's annotations, and decides nothing
 \ from the values it computes except at the subject's static IFs and in the memo table's
 \ lookup (and the driver's Trick, which only finds which static variant a pending word is).
@@ -6,8 +6,9 @@
 \ frame at a time; the abstract stack is two lists, tags and values, so an outer division can
 \ keep the tags static and the values dynamic (both for self-application; OFFLINE.md).
 \
-\ Input: bta.py's encoding of the annotated subject (bta.py PROGRAM MEMO --enc: numbers, N C
-\ P, then ;), then the subject's own input: SKEY reads it statically, KEY is residual.
+\ Input: bta.py's encoding of the annotated subject (bta.py PROGRAM SPEC --enc: numbers, N C
+\ P, then ;; the item codes are in encode()'s docstring), then the subject's own
+\ input: SKEY reads it statically, KEY is residual.
 \ Output: the residual program, its words named X1, X2, ... and the entry MAIN; a line
 \ "// error n" alone, and no residual, if the specialization was refused (n below).
 \

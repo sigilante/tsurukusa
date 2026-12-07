@@ -671,3 +671,17 @@ Measured first: memo points by call site (bta.py: CALLER>WORD) instead of by wor
   of a Python set, so the numbering depends on the hash seed. With PYTHONHASHSEED 0 to 5, rung3c's
   mix.py and this one agree on each seed, and both give two numberings across them. Open: rung 4's
   test compares text byte for byte, so this must be made deterministic before it.
+- Reviewed, 2026-12-08, by the Gnome and the Angel. The Gnome's programs (about 40 by hand, 31
+  random) gave no wrong residual and no misuse of the row that went unrefused. Fixed: tlmix.py
+  still exited 0, with no output and no message, when bta.py refused; a SPEC naming an undefined
+  word was ignored, and is now refused; tlmix.py printed two spaces in an empty word, where tl.fs
+  prints one, so check6.sh would have called equal residuals different (none of the 63 has one);
+  check5.sh needed the output of rung 2's run.sh, and now makes its own direct compiles. Rerun after
+  the fixes: check1, 2, 3, 5; check6 py, comp, self: all as above. Not rerun: the second projections
+  (tl.fs changed in its comments only, and the subjects' annotations not at all).
+- How the numbers above were taken. tl.fs's 4 sampled programs: ONLY='^(c-fib|p-gnome-b1|t-err_arms|t-sq)$'
+  check6.sh l0. "The same" in l0 and comp: the same definitions with the same numbers, the words'
+  names and the order of the definitions aside. "Exactly" the direct compiles' interactions: the
+  sums are equal and no run costs more (the err_* tests, which have no direct compile, aside). By
+  hand, with no script: the 129 s with MIX_DIV_GO_ON=1 (check4.sh row's command with it set), the
+  hash seeds, the compiler stopped on tsk.fs, the text's 1.9 times and the net's size.
