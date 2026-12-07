@@ -501,3 +501,12 @@ Poet's idea 2. Smallest step first: the call-free toy (toyra-nc.fs), prototyped 
   shuffle, D primitive, IF arm's end and residual word's end gets a plan (which entries to
   lift, then a fixed DUP/SWAP/ROT/OVER/DROP sequence). tlmix.py now only lifts static values
   and emits fixed tokens, as the L0 version will. check1 24/24, check2 28/28.
+- `two/tl.fs`: the offline inner in L0 (standalone; about 250 lines). It reads bta.py's
+  annotations (`bta.py PROGRAM MEMO --enc`: numbers, N C P, as the toy's program text), then
+  the subject's input. The state is one record Z; static values are tagged ( 0 . n ) or
+  ( 1 . ( a . b ) ); the driver finds a pending word's variant among the memo variants (the
+  step 5 Trick, over a static list the encoding carries). One bug on the way: SVALS tested the
+  payload instead of the tag after UNPAIR. `two/check3.sh`: on all 14 cases (6 call-free, 8
+  full toy) tl.fs's residual is tlmix.py's, words renamed (tlmix.py now takes pending words last
+  in, first out, as tl.fs does), and the residuals run right on 52 of 52 inputs; tl.fs took
+  6.6G interactions for the 14.

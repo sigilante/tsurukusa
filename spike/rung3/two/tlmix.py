@@ -190,7 +190,7 @@ class TLMix:
         self.defs.append((entry, 0, 0, code))
         self.in_residual = True
         while self.pending:
-            self.defs.append(self.residual_word(self.pending.pop(0)))
+            self.defs.append(self.residual_word(self.pending.pop()))
         return self.defs
 
 

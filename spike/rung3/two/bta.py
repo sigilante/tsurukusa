@@ -2,6 +2,7 @@
 """Rung 3, step 6 (OFFLINE.md): a binding-time analysis for L0, polyvariant by cloning.
 
     bta.py PROGRAM.fs MEMO,WORDS > annotated.txt      (a readable dump, for checking)
+    bta.py PROGRAM.fs MEMO,WORDS --enc > ann.txt      (the annotations for tl.fs)
 
 Values are S (static) or D (dynamic); there is no partially static structure. Each (word,
 input signature) reached from MAIN is a variant. A fixpoint gives each variant's output
@@ -245,12 +246,107 @@ class BTA:
         return res
 
 
+PCODE = {'DUP': 6, 'DROP': 7, 'SWAP': 8, 'OVER': 9, 'ROT': 10, '+': 11, '-': 12, '*': 13,
+         '=': 14, '<': 15, '/MOD': 16, 'PAIR': 17, 'UNPAIR': 18, 'KEY': 19, 'EMIT': 20}
+
+
+def encode(variants, entry='MAIN'):
+    """The annotations as text for tl.fs: numbers, N (nil), C (cons) and P (pair), postfix,
+    ending with ;. The program is ( variants . memos ): the list of variants, the entry
+    first, and the list of ( vid . variant ) for the memo variants (the driver's Trick runs
+    over it). A variant is ( nin . ( sig . ( nout . ( memo . ( body . ( endplan . ( nind .
+    0 ) ) ) ) ) ) ), sig its inputs' binding times bottom first (0 S, 1 D), nind the number
+    of D inputs. A plan is ( 0 . 0 ) for none, else
+    ( 1 . ( js . codes ) ): js the entries to lift, counted from the top (0 = top), in order,
+    then the residual shuffle as primitive codes. Items:
+      ( 0 . n ) literal            ( 1 . ( p . codes ) ) shuffle
+      ( 2 . ( p . ( res . plan ) ) ) primitive, res 0 static, 1 dynamic
+      ( 3 . 0 ) SKEY   ( 4 . 0 ) KEY   ( 5 . bt ) EMIT
+      ( 6 . ( vid . memo ) ) call
+      ( 7 . ( flag . ( ( then . else ) . ( tplan . eplan ) ) ) ) IF"""
+    names = [entry] + sorted(n for n in variants if n != entry)
+    vid = {n: i for i, n in enumerate(names)}
+    out = []
+
+    def num(n):
+        out.append(str(n))
+
+    def pair(f, g):
+        f()
+        g()
+        out.append('P')
+
+    def lst(xs, f):
+        for x in xs:
+            f(x)
+        out.append('N')
+        out.extend(['C'] * len(xs))
+
+    def bt(b):
+        num(1 if b == 'D' else 0)
+
+    def plan(pl):
+        if pl is None:
+            return pair(lambda: num(0), lambda: num(0))
+        k, lifts, code = pl
+        pair(lambda: num(1), lambda: pair(lambda: lst([k - 1 - i for i in lifts], num),
+                                          lambda: lst([PCODE[c] for c in code], num)))
+
+    def item(it):
+        k = it[0]
+        if k == 'lit':
+            pair(lambda: num(0), lambda: num(it[1]))
+        elif k == 'shuf':
+            pair(lambda: num(1), lambda: pair(lambda: num(PCODE[it[1]]),
+                                              lambda: lst([PCODE[c] for c in it[3]], num)))
+        elif k == 'op':
+            _, p, n, res, nout, pl = it
+            pair(lambda: num(2), lambda: pair(lambda: num(PCODE[p]),
+                                              lambda: pair(lambda: bt(res), lambda: plan(pl))))
+        elif k == 'skey':
+            pair(lambda: num(3), lambda: num(0))
+        elif k == 'key':
+            pair(lambda: num(4), lambda: num(0))
+        elif k == 'emit':
+            pair(lambda: num(5), lambda: bt(it[1]))
+        elif k == 'call':
+            pair(lambda: num(6), lambda: pair(lambda: num(vid[it[1]]), lambda: num(int(it[2]))))
+        elif k == 'if':
+            _, flag, th, el, tp, ep = it
+            pair(lambda: num(7), lambda: pair(
+                lambda: bt(flag),
+                lambda: pair(lambda: pair(lambda: lst(th, item), lambda: lst(el, item)),
+                             lambda: pair(lambda: plan(tp), lambda: plan(ep)))))
+        else:
+            raise SystemExit(f'bta: cannot encode {it}')
+
+    def variant(n):
+        w, sig, outs, items, memo, endplan = variants[n]
+        fields = [lambda: num(len(sig)), lambda: lst(sig, bt), lambda: num(len(outs)),
+                  lambda: num(int(memo)), lambda: lst(items, item), lambda: plan(endplan),
+                  lambda: num(sum(b == 'D' for b in sig))]
+
+        def rec(i):
+            if i == len(fields):
+                return num(0)
+            pair(fields[i], lambda: rec(i + 1))
+        rec(0)
+
+    memos = [n for n in names if n != entry and variants[n][4]]
+    pair(lambda: lst(names, variant),
+         lambda: lst(memos, lambda n: pair(lambda: num(vid[n]), lambda: variant(n))))
+    return ' '.join(out) + ' ;'
+
+
 def analyze(src, memo, entry='MAIN'):
     return BTA(parse(src), memo, entry).annotate()
 
 
 def main():
     prog, memo = sys.argv[1], sys.argv[2].split(',') if len(sys.argv) > 2 else []
+    if len(sys.argv) > 3 and sys.argv[3] == '--enc':
+        print(encode(analyze(open(prog).read(), memo)))
+        return
     for n, (w, sig, outs, items, m, _) in sorted(analyze(open(prog).read(), memo).items()):
         print(f"{n}: {''.join(sig) or '-'} -> {''.join(outs) or '-'}{' memo' if m else ''}")
         print('   ', items)
