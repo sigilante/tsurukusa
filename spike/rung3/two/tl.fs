@@ -14,13 +14,14 @@
 \ Primitive codes: 6 DUP 7 DROP 8 SWAP 9 OVER 10 ROT 11 + 12 - 13 * 14 = 15 < 16 /MOD
 \ 17 PAIR 18 UNPAIR 19 KEY 20 EMIT.
 \
-\ The state Z is a record ( f0 . ( f1 . ... ( f8 . 0 ) ) ): 0 the abstract stack (a list,
-\ top first), 1 the residual code (a list, last token first), 2 the memo table (a list of
+\ The state Z is a record ( f0 . ( f1 . ... ( f9 . 0 ) ) ): 0 the abstract stack's tags (a
+\ list, top first; its values in field 9), 1 the residual code (a list, last token first), 2 the memo table (a list of
 \ ( ( vid . svals ) . rid )), 3 the pending entries (the same), 4 the next rid, 5 the error
 \ (0 none; 2 a static pair used as a number, 3 UNPAIR of a static number, 4 SKEY under a
 \ dynamic IF, 5 the arms of a dynamic IF disagree on a static value, 6 a pending word not
 \ among the memo variants), 6 the depth of dynamic IFs, 7 the annotated program
-\ ( variants . memos ), 8 the residual words (a list of ( rid . ( nind . ( nout . code ) ) )).
+\ ( variants . memos ), 8 the residual words (a list of ( rid . ( nind . ( nout . code ) ) )),
+\ 9 the abstract stack's values (top first).
 
 \ ---- Basics ----
 : NIP ( a b -- b ) SWAP DROP ;
@@ -49,7 +50,7 @@
   ELSE PAIR SWAP UNPAIR ROT UNPAIR 1 - FLD! PAIR THEN ;
 : Z@ ( Z i -- Z v ) OVER SWAP FLD ;
 : MKZ ( prog -- Z )
-  NIL 0 PAIR PAIR 0 SWAP PAIR 0 SWAP PAIR 1 SWAP PAIR
+  NIL NIL 0 PAIR PAIR PAIR 0 SWAP PAIR 0 SWAP PAIR 1 SWAP PAIR
   NIL SWAP PAIR NIL SWAP PAIR NIL SWAP PAIR NIL SWAP PAIR ;
 
 \ ---- Reading the annotations: numbers, N, C, P, up to ; ----
@@ -68,8 +69,18 @@
 : DENT ( -- e ) 1 0 PAIR ;
 : SENT ( sv -- e ) 0 SWAP PAIR ;
 : SNUM ( n -- e ) 0 SWAP PAIR SENT ;
-: APUSH ( Z e -- Z ) OVER 0 FLD CONS 0 FLD! ;
-: APOP ( Z -- Z e ) DUP 0 FLD UNCONS ROT SWAP 0 FLD! SWAP ;
+\ The abstract stack is kept as two lists of the same length, so that an outer mix can hold
+\ the binding times static and the values dynamic (a division by field): field 0 the tags
+\ (0 S, 1 D), field 9 the values (a static value, or 0 for a dynamic entry).
+: ZIPE ( tags vals -- st )
+  SWAP NIL? IF DROP DROP NIL
+  ELSE UNCONS ROT UNCONS ROT SWAP ZIPE -ROT PAIR SWAP CONS THEN ;
+: UNZIPE ( st -- tags vals )
+  NIL? IF DROP NIL NIL ELSE UNCONS UNZIPE ROT UNPAIR ROT CONS -ROT SWAP CONS SWAP THEN ;
+: ST@ ( Z -- Z st ) 0 Z@ OVER 9 FLD ZIPE ;
+: ST! ( Z st -- Z ) UNZIPE ROT SWAP 9 FLD! SWAP 0 FLD! ;
+: APUSH ( Z e -- Z ) UNPAIR ROT 9 Z@ ROT SWAP CONS 9 FLD! 0 Z@ ROT SWAP CONS 0 FLD! ;
+: APOP ( Z -- Z e ) 0 Z@ UNCONS ROT SWAP 0 FLD! 9 Z@ UNCONS ROT SWAP 9 FLD! -ROT PAIR ;
 : TOK ( Z tok -- Z ) OVER 1 FLD CONS 1 FLD! ;
 : TPRIM ( Z p -- Z ) 1 SWAP PAIR TOK ;
 : TLIT ( Z n -- Z ) 0 SWAP PAIR TOK ;
@@ -78,8 +89,8 @@
 : LIFT ( Z sv -- Z ) UNPAIR SWAP IF UNPAIR -ROT LIFT SWAP LIFT 17 TPRIM ELSE TLIT THEN ;
 \ Lift the entry j places below the top (it must be static) and mark it dynamic.
 : LIFT-AT ( Z j -- Z )
-  SWAP OVER SWAP DUP 0 FLD ROT NTH UNPAIR NIP LIFT
-  SWAP OVER 0 FLD SWAP DENT SWAP NTH! 0 FLD! ;
+  SWAP OVER SWAP ST@ ROT NTH UNPAIR NIP LIFT
+  SWAP OVER ST@ NIP SWAP DENT SWAP NTH! ST! ;
 : LIFTS ( Z js -- Z ) NIL? IF DROP ELSE UNCONS -ROT LIFT-AT SWAP LIFTS THEN ;
 : CODES ( Z ps -- Z ) NIL? IF DROP ELSE UNCONS -ROT TPRIM SWAP CODES THEN ;
 \ A plan, from bta.py: ( 0 . 0 ), or ( 1 . ( js . codes ) ).
@@ -98,7 +109,8 @@
   DUP 6 = IF DROP L-DUP ELSE DUP 7 = IF DROP L-DROP ELSE DUP 8 = IF DROP L-SWAP
   ELSE 9 = IF L-OVER ELSE L-ROT THEN THEN THEN THEN ;
 \ ( p . codes ): the shuffle on the abstract stack, its residual shuffle emitted.
-: I-SHUF ( Z x -- Z ) UNPAIR SWAP ROT DUP 0 FLD ROT L-SHUF 0 FLD! SWAP CODES ;
+: I-SHUF ( Z x -- Z )
+  UNPAIR SWAP ROT OVER SWAP 0 Z@ ROT L-SHUF 0 FLD! 9 Z@ ROT L-SHUF 9 FLD! SWAP CODES ;
 
 \ ---- Primitives ----
 : ARITH ( a b p -- r )
@@ -178,18 +190,18 @@ DEFER SPEC ( Z items -- Z )
   ROT SWAP SPEC SWAP PLAN ;
 \ One arm of a dynamic IF, x = ( items . plan ), from the stack st, with empty code.
 : ARM ( Z st x -- Z st code )
-  -ROT 0 FLD! NIL 1 FLD! SWAP UNPAIR ROT ROT SPEC SWAP PLAN 0 Z@ SWAP 1 Z@ ROT SWAP ;
+  -ROT ST! NIL 1 FLD! SWAP UNPAIR ROT ROT SPEC SWAP PLAN ST@ SWAP 1 Z@ ROT SWAP ;
 : BR>X ( br -- x ) UNPAIR UNPAIR ROT UNPAIR ROT PAIR -ROT SWAP PAIR SWAP PAIR ;
 \ A dynamic flag: both arms, which must end with the same static values; IF a ELSE b THEN.
 : D-IF ( Z br -- Z )
-  SWAP APOP DROP 6 Z@ 1 + 6 FLD! 0 Z@ SWAP 1 Z@ ROT SWAP PAIR ROT BR>X PAIR SWAP
+  SWAP APOP DROP 6 Z@ 1 + 6 FLD! ST@ SWAP 1 Z@ ROT SWAP PAIR ROT BR>X PAIR SWAP
   OVER UNPAIR UNPAIR DROP SWAP UNPAIR DROP SWAP ARM PAIR ROT PAIR SWAP
   OVER UNPAIR NIP UNPAIR UNPAIR NIP SWAP UNPAIR DROP SWAP ARM PAIR
   ROT UNPAIR UNPAIR DROP UNPAIR NIP
   3 0 PAIR SWAP CONS SWAP UNPAIR ROT APPEND 4 0 PAIR SWAP CONS
   ROT UNPAIR ROT APPEND 5 0 PAIR SWAP CONS
   -ROT OVER ENTS= 0= IF ROT 5 ERR -ROT THEN
-  ROT SWAP 0 FLD! SWAP 1 FLD! 6 Z@ 1 - 6 FLD! ;
+  ROT SWAP ST! SWAP 1 FLD! 6 Z@ 1 - 6 FLD! ;
 \ ( flag . br ).
 : I-IF ( Z x -- Z ) UNPAIR SWAP IF D-IF ELSE S-IF THEN ;
 : ITEM ( Z item -- Z )
@@ -215,7 +227,7 @@ DEFER SPEC ( Z items -- Z )
     ELSE UNCONS ROT SWAP FRAME SWAP SENT SWAP CONS THEN THEN ;
 \ Specialize variant v (static) for its static inputs svals, as residual word rid.
 : SPEC-V ( Z svals rid v -- Z )
-  PAIR SWAP ROT SWAP ROT DUP UNPAIR NIP 1 FLD ROT FRAME REV ROT SWAP 0 FLD!
+  PAIR SWAP ROT SWAP ROT DUP UNPAIR NIP 1 FLD ROT FRAME REV ROT SWAP ST!
   NIL 1 FLD! 0 6 FLD!
   OVER UNPAIR NIP 4 FLD SPEC OVER UNPAIR NIP 5 FLD PLAN
   SWAP UNPAIR DUP 6 FLD SWAP 2 FLD PAIR PAIR SWAP DEF+ ;

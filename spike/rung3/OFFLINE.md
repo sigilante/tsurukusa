@@ -510,3 +510,28 @@ Poet's idea 2. Smallest step first: the call-free toy (toyra-nc.fs), prototyped 
   full toy) tl.fs's residual is tlmix.py's, words renamed (tlmix.py now takes pending words last
   in, first out, as tl.fs does), and the residuals run right on 52 of 52 inputs; tl.fs took
   6.6G interactions for the 14.
+- First second projection with the offline inner: mix.py(tl.fs, MAIN, 0, the call-free toy's
+  annotations), no division. Timed out at 1800 s in pass 1 with only 8 memo keys (SPEC 3,
+  LIFT 2, ITEM 2, MAIN): not key growth, but code doubling. The subject's static IFs test
+  values the compiler has only at its run time, so each is a dynamic IF to the outer, and
+  mix.py specializes each arm with the rest of the body: the outer's dynamic-IF depth reached
+  43. With the annotations the arms agree on everything static at THEN (the plans make the
+  abstract stacks match), so mix.py's MIX_JOIN_THEN=1 should apply. Rerunning with it.
+- MIX_JOIN_THEN=1: the same stop (1800 s, 8 keys, dynamic-IF depth 43). The depth is nesting,
+  not sequence: the inner's walk of the toy's reader recurses once per program token inside
+  static-IF arms, and the outer cannot fold SPEC because its keys never repeat: in SPEC, ITEM
+  and LIFT keys Z's residual code (field 1: 10, then 16 tokens), memo table (2), pending list
+  (3) and next rid (4) are static and growing. Those are the compiler's run-time data, the
+  standard division for an offline mix: MIX_DIV makes Z's fields 1, 2, 3, 4 and 8 dynamic at
+  SPEC, ITEM and LIFT. (A key parser for these deep keys: scratch kparse.py; Python's own
+  parser overflows on them.)
+- With Z's bookkeeping divided: 19 s, then refused in REVONTO (static data grows under dynamic
+  control). With REVONTO:0 as well: 899 s, pass 1, 288 SPEC keys, but at only 37 distinct
+  program points (the annotated toy has 538 item suffixes). At one point 35 keys differed in
+  the abstract stack: the outer kept the structure of the inner's static values (the reader's
+  token list, a static value, grows with the program). Those values are the compiler's run-time
+  data; their binding-time tags are not. Binding-time improvement in tl.fs: the abstract stack
+  becomes two lists of the same length, tags (field 0) and values (field 9, new), so a division
+  by field can make the values dynamic and keep the tags static. check3: 14 of 14 residuals
+  still tlmix.py's, 52 of 52 runs right (12.1G interactions, from 6.6G). Second projection now
+  with fields 1-5, 8 and 9 divided at SPEC, ITEM and LIFT, and REVONTO:0.
