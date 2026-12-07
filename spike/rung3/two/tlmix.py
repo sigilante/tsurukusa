@@ -95,8 +95,6 @@ class TLMix:
             k = it[0]
             if k == 'lit':
                 st.append(('S', it[1]))
-            elif k == 'dotq':
-                code.append(f'." {it[1]}"')
             elif k == 'skey':
                 if self.in_residual:
                     raise Refuse('a residual word reads static input')
@@ -131,21 +129,35 @@ class TLMix:
                     del st[len(st) - n:]
                     code.append(p)
                     st.extend([D] * nout)
+            elif k == 'emitn':
+                _, pl, n, toks, nout = it
+                apply_plan(st, pl, code)
+                if any(e != D for e in st[len(st) - n:]):
+                    raise Refuse('emitn takes off a static entry')
+                del st[len(st) - n:]
+                code.extend(toks)
+                st.extend([D] * nout)
+            elif k == 'perm':
+                _, n, idx, shuffle = it
+                ins = st[len(st) - n:]
+                del st[len(st) - n:]
+                code.extend(shuffle)
+                st.extend(ins[i] for i in idx)
             elif k == 'call':
                 _, vn, memo = it
-                word, sig, outsig, body, _, _ = self.v[vn]
-                n = len(sig)
+                v = self.v[vn]
+                n = len(v.sig)
                 if not memo:
-                    self.run(body, st, code)
+                    self.run(v.items, st, code)
                     continue
                 ins = st[len(st) - n:]
                 del st[len(st) - n:]
                 key = (vn, tuple(e[1] for e in ins if e != D))
                 if key not in self.memo:
-                    self.memo[key] = f'{word}-{len(self.memo)}'
+                    self.memo[key] = f'{v.word}-{len(self.memo)}'
                     self.pending.append(key)
                 code.append(self.memo[key])
-                st.extend([D] * len(outsig))
+                st.extend([D] * v.nout)
             elif k == 'if':
                 _, flag, th, el, tplan, eplan = it
                 f = st.pop()
@@ -182,20 +194,20 @@ class TLMix:
 
     def residual_word(self, key):
         vn, svals = key
-        word, sig, outsig, body, _, endplan = self.v[vn]
+        v = self.v[vn]
         it = iter(svals)
-        st = [D if b == 'D' else ('S', next(it)) for b in sig]
+        st = [('S', next(it)) if b == 'S' else D for b in v.sig]
         code = []
-        self.run(body, st, code)
-        apply_plan(st, endplan, code)
-        nin = sum(b == 'D' for b in sig)
-        return self.memo[key], nin, len(outsig), code
+        self.run(v.items, st, code)
+        apply_plan(st, v.endplan, code)
+        wi, wo = (0 if i is None else svals[i] for i in (v.wi, v.wo))
+        return self.memo[key], v.nind + wi, v.hout + wo, code
 
     def specialize(self, entry='MAIN'):
         self.in_residual = False
         self.memo[(entry, ())] = entry
         st, code = [], []
-        self.run(self.v[entry][3], st, code)
+        self.run(self.v[entry].items, st, code)
         self.defs.append((entry, 0, 0, code))
         self.in_residual = True
         while self.pending:
@@ -209,15 +221,15 @@ def render(defs):
     out = [f'DEFER {n} {eff(i, o)}' for n, i, o, _ in defs[1:]]
     out += [f'DEFER {defs[0][0]} ( -- )']
     for n, i, o, code in defs[1:] + defs[:1]:
-        out.append(f': {n} {eff(i, o)} ' + ' '.join(code) + ' ;')
+        out.append(f': {n} {eff(i, o)} ' + ' '.join(code + [';']))
     return '\n'.join(out) + '\n'
 
 
 def main(out):
     """Run the specialization; out collects the refusal, if any (the thread cannot exit)."""
-    prog, memo, inp = sys.argv[1], sys.argv[2].split(','), open(sys.argv[3]).read()
-    v = bta.analyze(open(prog).read(), memo)
     try:
+        prog, memo, inp = sys.argv[1], sys.argv[2].split(','), open(sys.argv[3]).read()
+        v = bta.analyze(open(prog).read(), memo)
         sys.stdout.write(render(TLMix(v, inp).specialize()))
     except Refuse as e:
         out.append(f'tlmix: {e}')

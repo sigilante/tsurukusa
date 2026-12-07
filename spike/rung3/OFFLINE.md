@@ -588,3 +588,100 @@ Poet's idea 2. Smallest step first: the call-free toy (toyra-nc.fs), prototyped 
   keys, the compiler's output tl.fs's on 10 of 10, 60/60 runs, compiler 15.4M against tl.fs
   5.85G interactions (381 times fewer; the 490 above was the 6 first cases alone); check4 full:
   235 s, 16 passes, 92 keys, 8 of 8, 28/28 runs, 72.2M against 11.5G (160 times fewer).
+
+## Step 7 plan: the object stack on the real stack (2026-12-07)
+
+Neal, 2026-12-07: "Proceed on the partially static object stack. Then the tsk.fs interpreter."
+
+A list with a static spine has a length the object program decides, so the BTA could no longer
+plan the residual shuffles, and a residual call's result would take its shape from the memo
+table: step 5's failure again. The Poet: do not count the items. The object stack is single-
+threaded, so it can be the residual stack itself, below the working values: a third binding
+time, R (a row). This is NOT a partially static list: items pushed are always dynamic
+(a literal becomes a residual literal; no folding across the object stack), and the subject
+must say which words are its stack's. It is what a direct compile does.
+
+- Layout: R at the bottom, then the D entries in abstract order, wherever R is abstractly.
+- The subject's stack words are annotated, as SKEY is: open, push, pop, close. Pop exposes R's
+  top item, push gives the lowest D entry to R; each emits only a planned shuffle.
+- R may not be copied, dropped or joined with anything but R. A residual call that takes R may
+  have no other D entry outstanding. A word that works on R is cloned by the number of D entries
+  its callers hold (they lie between R and its own).
+- Only a residual word's header needs the widths: the memo word takes the callee's ins and
+  outs as static arguments. They are trusted here and checked by tsk, which refuses a residual
+  whose effects are wrong.
+- To the inner R is one more entry tagged dynamic, so tl.fs gains no shapes and no joins.
+
+Order: the toy in tlmix.py; tl.fs; self-application; then tsk.fs's interpreter, whose state is
+a pair ( stack . ( items . defs ) ), so the BTA will also need pairs of binding times.
+
+Measured first: memo points by call site (bta.py: CALLER>WORD) instead of by word, S/D only:
+7 residual words for fib instead of 30, 6.9M interactions instead of 13.0M.
+
+## Step 7 log
+
+- 2026-12-07 (branch rung3d; PR #6 is steps 3c to 6). bta.py rewritten with R and with pairs of
+  binding times (PAIRS=k), which it flattens: each leaf is an entry of the inner's stack, PAIR
+  and UNPAIR of such a pair are nothing, a shuffle moves leaves. Without ROW and PAIRS the
+  residuals of step 6 are unchanged (9 compared, byte for byte). The inner gains two items, a
+  general permutation and a general emit, and header widths: tlmix.py, tl.fs.
+- The toy: `two/toys.fs` (mktoys.py), its stack words marked, CALLEE the memo point, program
+  text with each word's outs (progtext2.py). `two/check5.sh`: 8 cases, 28 of 28 runs right, and
+  each residual within 3 interactions of the direct compile (fib on 20: 350,382 against
+  350,385; step 6 took 13.0M). The residual is the source program with SWAP SWAP pairs left in,
+  so about twice its text. Without PAIRS=1 counters took 444 against 425: the toy's ROT packs a pair.
+- Self-application, step 6's division unchanged: 470 s, 12 passes, 111 keys. `check4.sh row`:
+  the compiler's output is tl.fs's on 11 of 11 (3, cases-r/, written for this), 46 of 46 compiled
+  runs agree with the toy; 40.5M interactions against 13.0G, 322 times fewer.
+- tsk.fs's interpreter as the subject: `two/tski.fs` (mktski.py: the reader, parser, checker and
+  number-domain evaluator are tsk.fs's; its KEYs in the reader become SKEY, the object stack gets
+  its own words, a call goes through CALLEE on the whole stack, IF runs its arm inside the IF;
+  158 of 279 words are reached). What it is not: tsk.fs's compiling half, which is cut, and
+  IF-N as tsk.fs has it. bta.py takes it with ROW and PAIRS=1: 166 variants, 39 KB.
+- `two/check6.sh py`, tlmix.py's first projections: 63 programs (rung 2's 10 cases,
+  its 40 review programs and the 13 of tests/), 198 runs, all right; the residuals' interactions are the
+  direct compiles', summed 781,380 both. `grows`, which the online mix refuses, and tests/fib.fs,
+  which it would run while specializing, go through like the rest. The err_* tests print tsk's
+  messages. A specializer broken on purpose (+ emitted as -) fails all the runs it was given.
+- mix.py's MIX_DIV_GO_ON=1 on the row toy: the same 111 keys, a compiler that takes the same
+  interactions on all 11 programs with the same output, in 129 s instead of 470 s.
+- The second projection on tsk.fs's interpreter: `check6.sh second`, the division of step 6
+  unchanged, MIX_DIV_GO_ON=1 and MIX_DEEP=200000 (the inner reads 39 KB of annotations, one
+  unfolding a token; the first try stopped at mix.py's 20,000): 16 passes, 282 keys, 0
+  generalizations, 1837 s, peak 935 MB. The compiler is 4.1 MB of L0, 20 MB of net.
+- Rung 3's test, `check6.sh comp`: the compiler's output is tlmix.py's on 63 of 63 programs
+  (words renamed), so its programs run right on the 198 inputs of `py`, at the direct compiles'
+  interactions exactly. (A first run gave 60 of 63: the other 3 were compared with residuals
+  left by the specializer broken on purpose.) The compiler's own work is 706.7M interactions over the
+  63, where tsk takes 17.2M: 41 times tsk's. tl.fs on 4 sampled programs gives the same residuals
+  (`l0`; 60.8G interactions for the 4); on fib the compiler is 2,300 times cheaper than tl.fs.
+- What the comparison does not say: tsk writes a net, the generated compiler writes L0, which tsk
+  then compiles; its work is on top of tsk's. And its output is close to its input, since the
+  interpreter interprets L0 in L0: the projection is judged by how little it adds, which is SWAPs.
+- `check6.sh self`: the interpreter specialized (tlmix.py, 21 s) to tsk.fs itself is a tsk of
+  52.6 KB that writes, for tsk.fs, the net tsk writes, in the same 120,887,277 interactions.
+- Not shown: the generated compiler on tsk.fs itself (28 KB). It was stopped at 3000 s with no
+  output (840 MB). The largest of the 63 programs is far smaller. Suspected, not measured: a memo
+  key holds the whole program (defs), and every lookup compares it with every entry's.
+- Scope of the 63 programs: the largest is 683 bytes.
+- Regressions after step 7's changes to bta.py, tl.fs and mix.py: check1 24/24, check2 28/28,
+  check3 14/14 and 52/52, check4 nc 10/10 and 60/60, full 8/8 and 28/28, row 11/11 and 46/46; rung
+  2's run.sh 178 ok, 0 FAIL, 62 of 63 residuals byte for byte those of out-fix. The other, keys, has
+  two words' numbers exchanged. Not from these changes: mix.py numbers residual words in the order
+  of a Python set, so the numbering depends on the hash seed. With PYTHONHASHSEED 0 to 5, rung3c's
+  mix.py and this one agree on each seed, and both give two numberings across them. Open: rung 4's
+  test compares text byte for byte, so this must be made deterministic before it.
+- Reviewed, 2026-12-08, by the Gnome and the Angel. The Gnome's programs (about 40 by hand, 31
+  random) gave no wrong residual and no misuse of the row that went unrefused. Fixed: tlmix.py
+  still exited 0, with no output and no message, when bta.py refused; a SPEC naming an undefined
+  word was ignored, and is now refused; tlmix.py printed two spaces in an empty word, where tl.fs
+  prints one, so check6.sh would have called equal residuals different (none of the 63 has one);
+  check5.sh needed the output of rung 2's run.sh, and now makes its own direct compiles. Rerun after
+  the fixes: check1, 2, 3, 5; check6 py, comp, self: all as above. Not rerun: the second projections
+  (tl.fs changed in its comments only, and the subjects' annotations not at all).
+- How the numbers above were taken. tl.fs's 4 sampled programs: ONLY='^(c-fib|p-gnome-b1|t-err_arms|t-sq)$'
+  check6.sh l0. "The same" in l0 and comp: the same definitions with the same numbers, the words'
+  names and the order of the definitions aside. "Exactly" the direct compiles' interactions: the
+  sums are equal and no run costs more (the err_* tests, which have no direct compile, aside). By
+  hand, with no script: the 129 s with MIX_DIV_GO_ON=1 (check4.sh row's command with it set), the
+  hash seeds, the compiler stopped on tsk.fs, the text's 1.9 times and the net's size.
