@@ -112,6 +112,8 @@ for _d in filter(None, __import__('os').environ.get('MIX_DIV', '').split(',')):
     _w, _, _p = _d.partition(':')
     _i, *_f = _p.split('.')
     DIV.setdefault(_w, []).append((int(_i), tuple(int(x) for x in _f)))
+# MIX_DEEP: nested unfoldings before refusing (a static reader recurses once per token).
+DEEP = int(__import__('os').environ.get('MIX_DEEP', 20000))
 # MIX_DIV_GO_ON=1 (rung 3, step 7): a key the division forces is entered and the pass goes on,
 # instead of starting again. The call is residual because of what it is, not because of an
 # open unfolding that should have been, so nothing done so far in the pass is wrong by more than
@@ -1015,7 +1017,7 @@ class Mix:
                 self.why = 'msg'
                 self.generalized += 1
                 raise Restart()
-        if len(self.unfolding) > 20000:
+        if len(self.unfolding) > DEEP:
             raise SystemExit('unfolding too deep: generalization needed')
         self.unfolding.append((key, self.dyn))
         self._push(key, nk)

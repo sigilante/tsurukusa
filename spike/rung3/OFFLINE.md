@@ -633,3 +633,33 @@ Measured first: memo points by call site (bta.py: CALLER>WORD) instead of by wor
 - Self-application, step 6's division unchanged: 470 s, 12 passes, 111 keys. `check4.sh row`:
   the compiler's output is tl.fs's on 11 of 11 (3, cases-r/, written for this), 46 of 46 compiled
   runs agree with the toy; 40.5M interactions against 13.0G, 322 times fewer.
+- tsk.fs's interpreter as the subject: `two/tski.fs` (mktski.py: the reader, parser, checker and
+  number-domain evaluator are tsk.fs's; its KEYs in the reader become SKEY, the object stack gets
+  its own words, a call goes through CALLEE on the whole stack, IF runs its arm inside the IF;
+  158 of 279 words are reached). What it is not: tsk.fs's compiling half, which is cut, and
+  IF-N as tsk.fs has it. bta.py takes it with ROW and PAIRS=1: 166 variants, 39 KB.
+- `two/check6.sh py`, tlmix.py's first projections: 63 programs (rung 2's 10 cases,
+  its 40 review programs and the 13 of tests/), 198 runs, all right; the residuals' interactions are the
+  direct compiles', summed 781,380 both. `grows`, which the online mix refuses, and tests/fib.fs,
+  which it would run while specializing, go through like the rest. The err_* tests print tsk's
+  messages. A specializer broken on purpose (+ emitted as -) fails all the runs it was given.
+- mix.py's MIX_DIV_GO_ON=1 on the row toy: the same 111 keys, a compiler that takes the same
+  interactions on all 11 programs with the same output, in 129 s instead of 470 s.
+- The second projection on tsk.fs's interpreter: `check6.sh second`, the division of step 6
+  unchanged, MIX_DIV_GO_ON=1 and MIX_DEEP=200000 (the inner reads 39 KB of annotations, one
+  unfolding a token; the first try stopped at mix.py's 20,000): 16 passes, 282 keys, 0
+  generalizations, 1837 s, peak 935 MB. The compiler is 4.1 MB of L0, 20 MB of net.
+- Rung 3's test, `check6.sh comp`: the compiler's output is tlmix.py's on 63 of 63 programs
+  (words renamed), so its programs run right on the 198 inputs of `py`, at the direct compiles'
+  interactions exactly. (A first run gave 60 of 63: the other 3 were compared with residuals
+  left by the specializer broken on purpose.) The compiler's own work is 706.7M interactions over the
+  63, where tsk takes 17.2M: 41 times tsk's. tl.fs on 4 sampled programs gives the same residuals
+  (`l0`; 60.8G interactions for the 4); on fib the compiler is 2,300 times cheaper than tl.fs.
+- What the comparison does not say: tsk writes a net, the generated compiler writes L0, which tsk
+  then compiles; its work is on top of tsk's. And its output is close to its input, since the
+  interpreter interprets L0 in L0: the projection is judged by how little it adds, which is SWAPs.
+- `check6.sh self`: the interpreter specialized (tlmix.py, 21 s) to tsk.fs itself is a tsk of
+  52.6 KB that writes, for tsk.fs, the net tsk writes, in the same 120,887,277 interactions.
+- Not shown: the generated compiler on tsk.fs itself (28 KB). It was stopped at 3000 s with no
+  output (840 MB). The largest of the 63 programs is far smaller. Suspected, not measured: a memo
+  key holds the whole program (defs), and every lookup compares it with every entry's.
