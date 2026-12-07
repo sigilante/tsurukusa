@@ -182,7 +182,15 @@ DEFER SPEC ( Z items -- Z )
   DUP ROT SWAP VAR 0 FLD APOPN REV SVALS ROT DUP ROT PAIR ROT SWAP MFIND
   2 SWAP PAIR TOK SWAP VAR 2 FLD DPUSHN ;
 \ ( vid . memo ).
-: I-CALL ( Z x -- Z ) UNPAIR IF M-CALL ELSE VAR 4 FLD SPEC THEN ;
+: SPLITN ( l n -- rest front ) DUP 0= IF DROP NIL ELSE 1 - SWAP UNCONS ROT SPLITN ROT SWAP CONS THEN ;
+\ Frame-local unfolding: an unfolded callee sees only its n inputs; the rest of the stack,
+\ R = ( tags . values ), waits on the inner's own stack, not in Z, and goes back under the
+\ callee's outputs. An outer mix's keys for SPEC then hold one frame, whatever the depth.
+: HIDE ( Z n -- Z R )
+  DUP ROT 0 Z@ ROT SPLITN ROT SWAP 0 FLD! ROT SWAP 9 Z@ ROT SPLITN ROT SWAP 9 FLD! -ROT PAIR ;
+: UNHIDE ( Z R -- Z ) UNPAIR SWAP ROT 0 Z@ ROT APPEND 0 FLD! 9 Z@ ROT APPEND 9 FLD! ;
+: UNFOLD ( Z vid -- Z ) VAR DUP 0 FLD ROT SWAP HIDE ROT 4 FLD ROT SWAP SPEC SWAP UNHIDE ;
+: I-CALL ( Z x -- Z ) UNPAIR IF M-CALL ELSE UNFOLD THEN ;
 \ IF, br = ( ( then . else ) . ( tplan . eplan ) ). A static flag picks an arm.
 : S-IF ( Z br -- Z )
   SWAP APOP SV NUM ROT UNPAIR ROT

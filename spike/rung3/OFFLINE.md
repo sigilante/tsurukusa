@@ -535,3 +535,9 @@ Poet's idea 2. Smallest step first: the call-free toy (toyra-nc.fs), prototyped 
   by field can make the values dynamic and keep the tags static. check3: 14 of 14 residuals
   still tlmix.py's, 52 of 52 runs right (12.1G interactions, from 6.6G). Second projection now
   with fields 1-5, 8 and 9 divided at SPEC, ITEM and LIFT, and REVONTO:0.
+- Split stack, values divided: 1800 s, pass 1, 236 SPEC keys at 45 points; the values never
+  vary now, but the tags (field 0: the whole stack, callers' entries included) and the depth of
+  dynamic IFs (field 6) do, and both grow with the object program's IF nesting. tl.fs: frame-
+  local unfolding (HIDE, UNHIDE, as omix had): an unfolded callee sees only its inputs, the rest
+  waits on the inner's own stack. Field 6 is used only to refuse SKEY under a dynamic IF, so it
+  is divided too. check3: 14 of 14, 52 of 52 (13.9G interactions).
