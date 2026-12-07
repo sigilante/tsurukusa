@@ -541,3 +541,13 @@ Poet's idea 2. Smallest step first: the call-free toy (toyra-nc.fs), prototyped 
   local unfolding (HIDE, UNHIDE, as omix had): an unfolded callee sees only its inputs, the rest
   waits on the inner's own stack. Field 6 is used only to refuse SKEY under a dynamic IF, so it
   is divided too. check3: 14 of 14, 52 of 52 (13.9G interactions).
+- **The second projection works on the call-free toy.** mix.py(tl.fs, MAIN, 0, the call-free
+  toy's annotations), MIX_DIV fields 1-6, 8 and 9 of Z at SPEC, ITEM and LIFT, and REVONTO:0:
+  12 passes, 103 memo keys, 0 generalizations, 397 s, peak 435 MB; the compiler is 1.2 MB of
+  L0 (4.7 MB of IVM net, compiled by tsk in 22 s). On the 6 call-free cases its output is
+  byte-identical to tl.fs's first projection, and the compiled programs run right on 24 of
+  24 inputs; on 4 programs it had not seen (`two/cases-x/`: deeper IF nesting, all the
+  primitives) byte-identical again, and the runs agree with the toy on 24 of 24 (x2 on n = 0
+  and 1 crashes the same way in both, emitting an invalid character, so the harness counted 2
+  as wrong on the panic text). The compiler took 4.9M interactions for the 6 cases where tl.fs
+  took 2.4G, about 490 times fewer. Next: the full toy (CALL), then the comparison with tsk.fs.
