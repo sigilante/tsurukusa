@@ -451,3 +451,43 @@ Waiting on Neal's choice.
   keys again each one cell deeper (49 ... 56) with a dynamic skeleton. So bounded continuation
   copying does not keep the split's skeletons static either; CPS is not the missing piece.
   Stopped for Neal.
+
+## Step 6 plan: an offline inner (2026-12-07)
+
+Neal, 2026-12-07: "Offline inner", after the online route's stops kept moving (step 5 log).
+The design is the ladder's own ("offline, with binding times annotated in advance") and the
+Poet's idea 2. Smallest step first: the call-free toy (toyra-nc.fs), prototyped in Python.
+
+1. **A binding-time analysis, `two/bta.py`.** Values are S (static) or D (dynamic); no
+   partially static structure yet (the toy's object stack is D: a run-time list in the
+   residual, correct but slower; precision later). Polyvariant by cloning: each (word, input
+   signature) reached from MAIN is a variant with its own name, so PUSH on the static program
+   and PUSH on the dynamic object stack are different words. A fixpoint gives each variant's
+   output signature. Words named as memo points (`READ`) become residual words, with all
+   outputs D. SKEY reads S, KEY reads D. A prim with a D operand is D, its S operands lifted.
+   At a THEN, the arms' signatures are joined (S with D is D, lifted in the S arm). The
+   analysis ignores control dependence: a static value set under a dynamic IF stays static,
+   and the specializer checks that both arms agree on it (the offline rule, as tag 5 had it).
+   Output: the annotated, cloned subject.
+2. **A two-level specializer, `two/tlmix.py`, that follows the annotations only.** Static
+   items run on plain values; dynamic items are emitted. The residual stack holds exactly the
+   D entries, in order, so a shuffle (DUP DROP SWAP OVER ROT) emits the residual shuffle of
+   its D entries (found by a small search), and a D prim lifts its S operands first. A static
+   IF picks an arm; a dynamic IF emits IF ELSE THEN and specializes both arms, which must end
+   with equal static values (else an error). A memo call emits a call to the residual word for
+   (variant, static inputs), made once, from a pending list. No tags, no shapes from the memo
+   table, no abstract-stack joins: every shape comes from the annotations.
+3. **Checks.** First projection on nc1 and a few more call-free programs: the residual runs
+   as toyra-nc.fs runs the program. Then the same specializer in L0 (only once the Python one
+   is settled), and the second projection with mix.py, the driver dispatching on the finite
+   set of memo variants (the step 5 Trick).
+
+## Step 6 log
+
+- 2026-12-07: `two/bta.py` (polyvariant by cloning) and `two/tlmix.py` (follows the
+  annotations only), in Python. On toyra-nc.fs with memo point READ: the program C is S
+  throughout, the object stack D, EVAL is SD -> SD. `two/check1.sh`: six call-free programs
+  (`two/cases/`, written by `two/progtext0.py`: nested IFs, shuffles, /MOD, arms that leave
+  different values), each first-projected and run against toyra-nc.fs on n = 0, 3, 7, 12:
+  24 of 24 right. The residuals carry the object stack as a run-time list (PAIR, UNPAIR),
+  as the plan expected: correct, not yet tight.

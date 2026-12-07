@@ -1,0 +1,1 @@
+1 0 1 P 0 2 P 1 10 P 1 9 P 1 8 P 1 12 P 1 11 P 1 11 P 0 60 P 1 11 P 1 20 P N C C C C C C C C C C C P N C 0 ;
