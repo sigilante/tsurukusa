@@ -583,7 +583,6 @@ class State:
     def place(self, reqs, fresh, keep=()):
         if not LAYOUT:
             return self.place1(reqs, fresh, keep)
-        self.have(reqs)
         one = State(self.ast, list(self.res), [], self.inp)
         all_ = State(self.ast, list(self.res), [], self.inp)
         n = one.place1(reqs, fresh, keep)
@@ -592,14 +591,6 @@ class State:
         self.res = best.res
         self.code.extend(best.code)
         return n
-
-    def have(self, reqs):
-        """MIX_LAYOUT=4: refuse reqs that use a slot this word is not passed."""
-        need = {x for q in reqs if q[0] != 'lit'
-                for x in (leaves(q[1], []) if q[0] == 'build' else [q[1]])}
-        if not need <= set(self.res):
-            assert LAYOUT > 3
-            raise Touched(need - set(self.res))
 
     def place2(self, reqs, keep=()):
         """As place1: first the operands that must be made (pairs built, slots copied,
@@ -802,6 +793,9 @@ class Mix:
         # the word neither uses nor changes, so is not passed; it only shrinks. thru: for each
         # dynamic leaf of the outputs, the held parameter it is, or None for a real result.
         self.frame = {}
+        self.held = {}         # key -> held as known so far, kept when a Bottom or Restart
+                               # ends the word's specialization before its frame is made
+        self.watch = None      # in a watching run (spec_def), the slots used so far
         self.names = {}        # key -> residual word name
         self.defs = {}         # name -> (ins, outs, code)
         self.fresh = itertools.count()
@@ -831,17 +825,34 @@ class Mix:
         w = self.words[key[0]]
         args = [instantiate(sk, self.fresh) for sk in key[1]]
         params = [x for a in args for x in leaves(a, [])]
-        if LAYOUT > 3:
-            held = self.frame[key][0] if key in self.frame else frozenset(range(len(params)))
-            while True:
+        if LAYOUT < 4:
+            return self.spec_body(key, w, args, params, frozenset())
+        while True:
+            held = self.held.get(key, frozenset(range(len(params))))
+            try:
+                return self.spec_body(key, w, args, params, held)
+            except Touched as e:
+                # The word uses a slot it was not passed. Run it once more, passed everything
+                # and only watching, to find all such slots at once: a run per slot took the
+                # tsk compiler past two hours. The watching run's code is thrown away.
+                self.watch = set(e.args[0])
                 try:
-                    return self.spec_body(key, w, args, params, held)
-                except Touched as e:
-                    held = frozenset(i for i in held if params[i] not in e.args[0])
-                    if key in self.frame:
-                        self.frame[key] = (held, self.frame[key][1])
-                        self.changed = True
-        self.spec_body(key, w, args, params, frozenset())
+                    self.spec_body(key, w, args, params, frozenset())
+                finally:
+                    used, self.watch = self.watch, None
+                    self.held[key] = frozenset(i for i in held if params[i] not in used)
+                    self.changed = True
+
+    def use(self, st, reqs):
+        """MIX_LAYOUT=4: reqs are about to be used. Refuse a slot this word is not passed."""
+        if LAYOUT < 4:
+            return
+        need = {x for q in reqs if q[0] != 'lit'
+                for x in (leaves(q[1], []) if q[0] == 'build' else [q[1]])}
+        if self.watch is not None:
+            self.watch |= need
+        elif not need <= set(st.res):
+            raise Touched(need - set(st.res))
 
     def spec_body(self, key, w, args, params, held):
         params_in = [x for i, x in enumerate(params) if i not in held]
@@ -860,14 +871,20 @@ class Mix:
         old = self.shapes.get(key)
         if old is not None:
             shape = [join_skel(a, b) for a, b in zip(old, shape)]
+        reqs = self.lift_reqs(outs, shape)
+        if self.watch is not None:
+            # a parameter handed back whole is not used
+            mine = set(params)
+            self.use(st, [q for q in reqs if not (q[0] == 'var' and q[1] in mine)])
+            return
         if old != shape:
             self.shapes[key] = shape
             self.changed = True
-        reqs = self.lift_reqs(outs, shape)
         if LAYOUT > 3:
             at = {params[i]: i for i in held}
             thru = [at.get(q[1]) if q[0] == 'var' else None for q in reqs]
             reqs = [q for q, i in zip(reqs, thru) if i is None]
+            self.use(st, reqs)
         n = self.settle(st, [], reqs)
         if LAYOUT > 3 and self.frame.get(key) != (held, thru):
             self.frame[key] = (held, thru)
@@ -940,6 +957,7 @@ class Mix:
                 rest = items[idx + 1:]
                 if f[0] in NUM:
                     return self.seq((it[1] if f[1] else it[2]) + rest, st, base, outs)
+                self.use(st, [req_of(f)])
                 n = st.place([req_of(f)], self.fresh)
                 st.consume(n)
                 st.gc()
@@ -1051,10 +1069,11 @@ class Mix:
     def join_order(self, a, b, keep, ra, rb):
         """Settle both arms on one order of their slots (keep, then the results), and return it.
         Any order will do: the cheapest of the plain one and the one each arm already has."""
+        self.use(a, ra)
+        self.use(b, rb)
         ra, rb = keep + ra, keep + rb
         orders = [list(range(len(ra)))]
         for arm, reqs in ((a, ra), (b, rb)):
-            arm.have(reqs)
             at, first = {x: i for i, x in enumerate(arm.res)}, {}
             for i, q in enumerate(reqs):
                 if q[0] == 'var':
@@ -1148,6 +1167,7 @@ class Mix:
         return True
 
     def residual(self, st, operands, tok, nout):
+        self.use(st, [req_of(x) for x in operands])
         n = st.place([req_of(x) for x in operands], self.fresh)
         st.emit(tok)
         st.consume(n)
@@ -1210,6 +1230,7 @@ class Mix:
                 # what comes back is still wanted while the arguments are placed
                 low = len(st.ast)
                 st.ast.extend(vals[i] for i in thru if i is not None)
+            self.use(st, reqs)
             n = st.place(reqs, self.fresh)
             if LAYOUT > 3:
                 del st.ast[low:]
