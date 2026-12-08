@@ -746,11 +746,12 @@ Measured first: memo points by call site (bta.py: CALLER>WORD) instead of by wor
   emitted it): 71% from settling a body or an IF's arm on a fixed order, 21% from placing a call's arguments.
   Both put 8 to 14 slots in order by rolling each up in turn. The Poet asked how much of that state a word
   looks at: the median large word handed back 6 of its slots as it got them.
-- The levels, on the row toy's compiler (11 programs; every level's outputs are tl.fs's, byte for byte):
+- The levels, on the row toy's compiler (`GO_ON=1 MIX_LAYOUT=n ./check4.sh row`; 11 programs; every level's outputs
+  are tl.fs's, byte for byte):
 
   | MIX_LAYOUT | | bytes | interactions |
   |---|---|---|---|
-  | 0 | each slot rolled up in turn | 1.1 MB | 7.92M |
+  | 0 | each slot rolled up in turn | 1,201,107 | 7.92M |
   | 1 | one permutation of the whole stack: the slots already in order stay, the others move | 499,368 | 5.84M |
   | 2 | also, an IF's arms may meet in the order one of them already has | 342,396 | 5.44M |
   | 3 | also, a slot both arms return unchanged stays where it is | 330,125 | 5.44M |
@@ -774,13 +775,13 @@ Measured first: memo points by call site (bta.py: CALLER>WORD) instead of by wor
 
   Its output is still tlmix.py's for all 63 and for tsk.fs, and the tsk it makes writes tsk's net for tsk.fs in
   tsk's 120,887,277 interactions.
-- Rung 2's suite: 178 ok, 0 FAIL with MIX_LAYOUT=4 and with it off. Off, the 63 residuals are byte for byte
+- Rung 2's suite (`MIX_LAYOUT=4 O=out-lay4 ./run.sh`): 178 ok, 0 FAIL with MIX_LAYOUT=4 and with it off. Off, the 63 residuals are byte for byte
   those of step 8. At 4, 4 of them are smaller and none larger.
 - check4.sh and check6.sh now set MIX_LAYOUT=4 (MIX_LAYOUT=0 turns it off); mix.py's own default is off.
   check1 24/24; check2 28/28; check3 14/14, 52/52; check5 28/28; check4 nc 10/10, 60/60 (1.7M interactions, step
   8: 4.1M), full 8/8, 28/28 (5.9M, step 8: 9.3M), row 11/11, 46/46 (3.7M, step 8: 7.9M).
 - Hash seeds, at level 4: the row toy's compiler under 0, 1 and 2, and rung 2's 63 residuals under 0 and 1, byte
   for byte the same. Not tried: the compiler of tsk.fs's interpreter under two seeds.
-- By hand, with no script: the levels' table, the charging of tokens, the pass-through count, the seeds.
+- By hand, with scripts not kept in the repository: the charging of tokens, the pass-through count, the seeds.
 - What this does not do: the layout is mix.py's. Of rung 4's chain (LADDER.md) only the first compiler
   generator is made by mix.py; what that one makes is laid out by the specializer in L0, which has none of this.

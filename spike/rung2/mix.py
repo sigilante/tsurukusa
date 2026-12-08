@@ -63,7 +63,7 @@ words, 184 s for 20). A static /MOD by zero is left to run time, as the direct c
 
 Refusals (exit 1 with a message): "static data grows in structure"; "unfolding too deep"
 (20000 nested unfoldings: also plain non-terminating static recursion); "no fixpoint" (100
-completed passes with output shapes still changing; restarts are not counted); "a residual word reads static input"; "the arms of a dynamic IF read different
+completed passes with output shapes, or MIX_LAYOUT=4's frames, still changing; restarts are not counted); "a residual word reads static input"; "the arms of a dynamic IF read different
 amounts of static input".
 """
 import sys
@@ -101,11 +101,11 @@ _dl = __import__('os').environ.get('MIX_DYN_LEN')
 DYN_LEN = int(_dl) if _dl else None
 DYN_LO, DYN_HI = map(int, __import__('os').environ.get('MIX_DYN_CHARS', '0,255').split(','))
 DYN_TAIL = __import__('os').environ.get('MIX_DYN_TAIL', '')
-# MIX_LAYOUT=1 (rung 3, step 9): arrange many slots at once (perm_code). 2: also let a join keep
+# MIX_LAYOUT=1 (rung 3, step 9): arrange many slots at once (perm_code) where that is cheaper. 2: also let a join keep
 # the order its slots already have in one of the arms. 3: also leave a slot both arms return
 # unchanged where it is. 4: also the frame rule: a residual word is not passed a slot it
 # only hands back, or never looks at; the caller keeps it (Mix.frame). 0 (the default): each
-# slot is rolled up in turn.
+# slot not already in place is rolled up in turn. Above 4 is as 4.
 LAYOUT = int(__import__('os').environ.get('MIX_LAYOUT', 0))
 # MIX_JOIN_SHARE=1 (rung 3): at a join, positions that hold the same pair of values (this
 # in one arm, that in the other) become one value, as in anti-unification: an inner mix's
@@ -467,7 +467,8 @@ def move(d, e):
 
 
 def weight(code):
-    """What a shuffle costs: an interaction for each PAIR (or copy), then its length."""
+    """What a shuffle costs, for comparing two: each PAIR (it meets an UNPAIR), DUP and OVER
+    counts 10, so that its length (text only: SWAP and ROT are free in a net) breaks ties."""
     return 10 * sum(t in ('PAIR', 'DUP', 'OVER') for t in code) + len(code)
 
 
@@ -490,8 +491,10 @@ _perm = {}
 
 
 def perm_code(perm):
-    """Shuffles after which slot i (0 = bottom) holds what slot perm[i] held. The slots of a
-    longest increasing run stay; the others move one by one, in the cheaper of a few orders."""
+    """Shuffles after which slot i (0 = bottom) holds what slot perm[i] held. Slots at the
+    bottom already in place are left out. Of the rest, up to three are reordered by SWAP and
+    ROT; of more, a longest increasing subsequence stays and the others move one by one, in the
+    cheapest of four orders. Cached in _perm."""
     k = 0
     while k < len(perm) and perm[k] == k:
         k += 1
@@ -584,6 +587,8 @@ class State:
             self.res.pop(i)
 
     def place(self, reqs, fresh, keep=()):
+        """Bring reqs to the top, in order (see place1), emitting the code; returns how many.
+        With MIX_LAYOUT, the cheaper (weight) of place1's way and place2's."""
         if not LAYOUT:
             return self.place1(reqs, fresh, keep)
         one = State(self.ast, list(self.res), [], self.inp)
@@ -708,7 +713,7 @@ class State:
                     # the move put the slot above it, and the operation took the slot twice:
                     # `ROT DUP =` in rung 3's self-application compared a value with itself.)
                     # Never a slot of keep: settle needs keep in place at the bottom, and a
-                    # join builds its state on that layout (rung 3, step 4b: a kept slot moved
+                    # join builds its state on that layout (below MIX_LAYOUT=2; rung 3, step 4b: a kept slot moved
                     # above two others, and the compiler read the wrong slots after the join).
                     self.emit(*roll(d), 'DUP')
                     self.res.append(self.res.pop(i))
@@ -837,7 +842,8 @@ class Mix:
             except Touched as e:
                 # The word uses a slot it was not passed. Run it once more, passed everything
                 # and only watching, to find all such slots at once: a run per slot took the
-                # tsk compiler past two hours. The watching run's code is thrown away.
+                # tsk compiler past two hours. The watching run's code is thrown away
+                # (keys and wanted words it meets are kept: the real run meets them too).
                 self.watch = set(e.args[0])
                 try:
                     self.spec_body(key, w, args, params, frozenset())
@@ -847,7 +853,8 @@ class Mix:
                     self.changed = True
 
     def use(self, st, reqs):
-        """MIX_LAYOUT=4: reqs are about to be used. Refuse a slot this word is not passed."""
+        """MIX_LAYOUT=4: reqs are about to be used. Refuse (Touched) a slot this word is not
+        passed; in a watching run, note the slots instead."""
         if LAYOUT < 4:
             return
         need = {x for q in reqs if q[0] != 'lit'
@@ -880,14 +887,14 @@ class Mix:
             mine = set(params)
             self.use(st, [q for q in reqs if not (q[0] == 'var' and q[1] in mine)])
             return
-        if old != shape:
-            self.shapes[key] = shape
-            self.changed = True
         if LAYOUT > 3:
             at = {params[i]: i for i in held}
             thru = [at.get(q[1]) if q[0] == 'var' else None for q in reqs]
             reqs = [q for q, i in zip(reqs, thru) if i is None]
             self.use(st, reqs)
+        if old != shape:        # after use: a word with a shape has a frame (call needs both)
+            self.shapes[key] = shape
+            self.changed = True
         n = self.settle(st, [], reqs)
         if LAYOUT > 3 and self.frame.get(key) != (held, thru):
             self.frame[key] = (held, thru)
@@ -1071,7 +1078,8 @@ class Mix:
 
     def join_order(self, a, b, keep, ra, rb):
         """Settle both arms on one order of their slots (keep, then the results), and return it.
-        Any order will do: the cheapest of the plain one and the one each arm already has."""
+        Any order will do: the cheapest of the plain one and the one each arm already has.
+        The arms are changed in place: their code ends settled, their ast empty."""
         self.use(a, ra)
         self.use(b, rb)
         ra, rb = keep + ra, keep + rb
@@ -1419,7 +1427,7 @@ class Mix:
             if not self.changed and not self.saw_bottom:
                 self.restarts = restarts
                 return root, passes - 1
-        raise SystemExit('no fixpoint after 100 passes (output shapes still changing)')
+        raise SystemExit('no fixpoint after 100 passes (output shapes, or MIX_LAYOUT=4\'s frames, still changing)')
 
 
 def render(mix, root):
