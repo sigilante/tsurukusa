@@ -4,4 +4,4 @@
 : R+ ( R v -- R ) PAIR ;
 : R- ( R -- R v ) UNPAIR ;
 : RX ( R -- ) DROP ;
-: MAIN ( -- ) KEY IF R0 ELSE 1 THEN RX ;
+: MAIN ( -- ) KEY IF R0 ELSE 1 THEN DROP ;

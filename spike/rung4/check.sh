@@ -105,7 +105,7 @@ small() {
       [ -s $s.d ] && cmp $s.r $s.d || die "small: $c: the residual does not do what the subject does"; d=$((d + 1))
     fi
   done
-  [ "$n $e $d" = "21 4 12" ] || die "small: $n cases, $e errors, $d run; not 21, 4, 12"
+  [ "$n $e $d" = "22 4 13" ] || die "small: $n cases, $e errors, $d run; not 22, 4, 13"
   echo "ok   small: $n cases, $e of them errors, as tl.fs's and the compilers'; $((n - e)) as tlmix.py's; $d residuals run"
 }
 TOYS=READ,CALLEE:2:3,ROW=S0/PUSH/POP/S-END,PAIRS=1 TSKI=CALLEE:3:4,ROW=ONIL/OPUSH/OPOP/OEND,PAIRS=1
@@ -129,7 +129,7 @@ bta() {
     case $f in */limit-*) [ $r = 0 ];; *) [ $r != 0 ] && ! grep -q Traceback $O/bta-py.err;; esac || die "bta: bta.py on $f: exit $r"
     ann $f "$m" $O/bta-out.txt; [ "$(head -1 $O/bta-out.txt)" = "$(sed -n '1s/^\\ //p' $f)" ] && ! grep -qv '^// error' $O/bta-out.txt || die "bta: $f: $(head -1 $O/bta-out.txt)"; e=$((e + 1))
   done
-  [ "$n $e" = "25 32" ] || die "bta: $n programs and $e refused, not 25 and 32"
+  [ "$n $e" = "26 33" ] || die "bta: $n programs and $e refused, not 26 and 33"
   run $O/cog1.iv $O/bta-mix.txt $O/cog3.fs; cmp $O/cog1.fs $O/cog3.fs || die "bta: cog1 from bta.fs's annotations"
   echo "ok   bta: $n programs' annotations are bta.py's, interactions: mix.fs $i, the row toy $(tot $O/bta-toys.txt.st), tsk.fs's interpreter $(tot $O/bta-tski.txt.st), bta.fs $(tot $O/bta-self.txt.st); $e refused; cog1 reproduces itself from them"
 }

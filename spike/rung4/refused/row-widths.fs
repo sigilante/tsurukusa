@@ -4,5 +4,5 @@
 : R+ ( R v -- R ) PAIR ;
 : R- ( R -- R v ) UNPAIR ;
 : RX ( R -- ) DROP ;
-: W ( R n -- R ) DROP 1 R+ ;
-: MAIN ( -- ) R0 1 W R- EMIT RX ;
+: W ( n R -- R ) SWAP DROP 1 R+ ;
+: MAIN ( -- ) 1 R0 W R- EMIT RX ;
