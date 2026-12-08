@@ -54,6 +54,8 @@ Policy:
   referenced is dropped. Operands already in order on top stay put; two or three are fetched
   in the cheapest order and then reordered by SWAP/ROT; a first operand copied from depth 2
   is moved up and copied there (ROT DUP).
+  That is the default; MIX_LAYOUT (below) arranges whole stacks at once, and at 4 does not
+  pass a residual word the slots it only hands back.
 
 Each new memo key restarts the run from scratch, so time grows roughly quadratically with
 the number of residual words (the Witchhunter measured 24 s for 10 independent recursive
@@ -102,7 +104,8 @@ DYN_TAIL = __import__('os').environ.get('MIX_DYN_TAIL', '')
 # MIX_LAYOUT=1 (rung 3, step 9): arrange many slots at once (perm_code). 2: also let a join keep
 # the order its slots already have in one of the arms. 3: also leave a slot both arms return
 # unchanged where it is. 4: also the frame rule: a residual word is not passed a slot it
-# only hands back, or never looks at; the caller keeps it (Mix.frame). Off: each slot is rolled up in turn.
+# only hands back, or never looks at; the caller keeps it (Mix.frame). 0 (the default): each
+# slot is rolled up in turn.
 LAYOUT = int(__import__('os').environ.get('MIX_LAYOUT', 0))
 # MIX_JOIN_SHARE=1 (rung 3): at a join, positions that hold the same pair of values (this
 # in one arm, that in the other) become one value, as in anti-unification: an inner mix's

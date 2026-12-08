@@ -15,6 +15,7 @@
 # the memo table (2), the pending list (3), the next rid (4), the error (5), the depth of dynamic
 # IFs (6), the residual words (8) and the abstract stack's values (9) are dynamic; and REVONTO's
 # accumulator (argument 0). Everything else is mix.py's own online choice.
+# mix.py lays stacks out with MIX_LAYOUT=4 (step 9); MIX_LAYOUT=0 gives the compilers of steps 6 to 8.
 #
 # Needs IVM (the ivm binary), gtimeout, memcap (a local wrapper that caps a job at 4 GB;
 # MEMCAP= for none), and for `full` rung 2's case texts in ../out/s5 (made by
@@ -40,7 +41,7 @@ same() { sed -E 's/thread .main. \([0-9]+\)/thread main/' ; }
 "$IVM" run --no-stats $T < $SUBJ > $O/direct.iv
 python3 bta.py $SUBJ $MEMO --enc > $O/ann.txt
 start=$(date +%s)
-gtimeout ${CAP:-1800} env MIX_TRACE=1 MIX_DIV=$DIV ${MEMCAP-memcap} python3 ../../rung2/mix.py tl.fs MAIN 0 $O/ann.txt \
+gtimeout ${CAP:-1800} env MIX_TRACE=1 MIX_LAYOUT=${MIX_LAYOUT-4} MIX_DIV=$DIV ${MEMCAP-memcap} python3 ../../rung2/mix.py tl.fs MAIN 0 $O/ann.txt \
   > $O/comp.fs 2> $O/comp.err
 echo "second projection: exit $?, $(( $(date +%s) - start )) s; $(grep '^\\ mix:' $O/comp.fs $O/comp.err | tail -1)"
 { cat $O/comp.fs; echo ': MAIN ( -- ) MAIN-0 ;'; } > $O/compiler.fs
