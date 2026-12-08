@@ -19,7 +19,7 @@
 # "mix.fs" as an argument is its annotations, from bta.py with the memo points SPEC below.
 # "The same definitions": cmpdefs.py. Every mode needs python3, if only for that. Needs IVM (the ivm binary, built from Vine; see the top README),
 # gtimeout (GNU timeout) and memcap (a local wrapper that caps a job's memory; MEMCAP= for none). A run is
-# stopped after RUNCAP seconds (900). All of it takes about 7 minutes, 0.7 GB.
+# stopped after RUNCAP seconds (900). All of it takes about 9 minutes, 0.7 GB.
 # What it compares with is rung 3's output, which is not in the repository. In ../rung3/two: check4.sh row
 # (4 minutes; for first and toy); check6.sh py, second, comp, self, selfc (80 minutes, 72 of them second; for tsk).
 set -u
@@ -129,7 +129,7 @@ bta() {
     case $f in */limit-*) [ $r = 0 ];; *) [ $r != 0 ] && ! grep -q Traceback $O/bta-py.err;; esac || die "bta: bta.py on $f: exit $r"
     ann $f "$m" $O/bta-out.txt; [ "$(head -1 $O/bta-out.txt)" = "$(sed -n '1s/^\\ //p' $f)" ] && ! grep -qv '^// error' $O/bta-out.txt || die "bta: $f: $(head -1 $O/bta-out.txt)"; e=$((e + 1))
   done
-  [ "$n $e" = "26 34" ] || die "bta: $n programs and $e refused, not 26 and 34"
+  [ "$n $e" = "26 35" ] || die "bta: $n programs and $e refused, not 26 and 35"
   run $O/cog1.iv $O/bta-mix.txt $O/cog3.fs; cmp $O/cog1.fs $O/cog3.fs || die "bta: cog1 from bta.fs's annotations"
   echo "ok   bta: $n programs' annotations are bta.py's, interactions: mix.fs $i, the row toy $(tot $O/bta-toys.txt.st), tsk.fs's interpreter $(tot $O/bta-tski.txt.st), bta.fs $(tot $O/bta-self.txt.st); $e refused; cog1 reproduces itself from them"
 }

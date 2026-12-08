@@ -194,7 +194,10 @@ class BTA:
         self.memo, self.pairs, self.width, self.row, self.maxp = set(), set(), {}, {}, 0
         for m in filter(None, spec):
             if m.startswith('ROW='):
-                self.row = dict(zip(m[4:].split('/'), ('open', 'push', 'pop', 'close')))
+                names = m[4:].split('/')
+                self.row = dict(zip(names, ('open', 'push', 'pop', 'close')))
+                if len(names) != 4:
+                    refuse('ROW= is not four words ( -- R ) ( R v -- R ) ( R -- R v ) ( R -- )')
             elif m.startswith('PAIRS='):
                 self.maxp = int(m[6:])
             elif '>' in m:

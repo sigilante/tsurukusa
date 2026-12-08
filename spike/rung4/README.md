@@ -43,7 +43,7 @@ itself and compilers that lost a value (found in review). Comparing outputs is w
 
 ## Results (2026-12-09)
 
-`./check.sh all` reruns these in about 7 minutes, against rung 3's outputs, which take about 85 minutes to make
+`./check.sh all` reruns these in about 9 minutes, against rung 3's outputs, which take about 85 minutes to make
 (the script's header says how). Interactions are `ivm run`'s totals.
 
 | | size | made by `cog1` in | checked |
@@ -85,7 +85,7 @@ texts the compilers read, and the annotations `check.sh bta` compares with.
 - `bta.fs`'s messages do not say in which word the fault is; `bta.py`'s mostly do.
 - A word that is called may have at most 8 inputs and 8 outputs (`refused/limit-inputs.fs`); `bta.py` has no such limit.
 - The table has an entry for each word, signature and number of slots held over the row. All but the word is one number, so an entry is cheap to copy. Every variant is walked in turn,
-  in `bta.py`'s order, until nothing changes. That is slow on long chains of calls: about the cube of their length (measured before pairs and the row: 736M interactions for 160 words).
+  in `bta.py`'s order, until nothing changes. That is slow on programs of many words: a chain of 80 words, each calling the one before, takes about 210M interactions, one of 160 takes 1.3G; 80 words that MAIN calls in turn cost as much as the chain of 80. In the size of one body the cost is linear.
 - The shuffles are found depth first with a growing bound, which needs no set of states seen and finds the same code as `bta.py`'s
   breadth-first search. It stops at 6 steps, so it refuses some programs `bta.py` takes (`refused/limit-steps.fs`). PAIR is tried if a pair must be built, or if 4 or more different values must be kept once what both stacks have at the bottom
   is set aside: something must be done to the lowest of them, with at most two above it, so without PAIR one would be lost.
@@ -104,6 +104,8 @@ Random programs (the generators are not in the repository):
   does, on two inputs. The specializer refused 323 (`// error 5`: the arms of a dynamic IF leave different static values), both analyses 131, and `bta.fs` alone 14, for words with more than 8 inputs or outputs. These programs have no recursion and no static input.
 - 1,190 older programs without a row, most of them random, with `PAIRS=1`: 962 gave the same annotations and none different ones. `bta.fs` alone refuses 33, for an underflow in a word MAIN does not reach or a word used before its definition, and alone takes 5 with malformed text or
   points. Here `bta.py`'s search was held to `bta.fs`'s 6 steps, as its own takes too long on some.
+- The review's own generators, with recursion, static input, rows and shapes that change between rounds: wherever both analyses were run and took the program (about 1,300 were given to both) the bytes were the same, and
+  wherever there was a residual (about 1,700 programs) it did what the program does. Memo points that take the row were hardly among them.
 
 ## What the tests can see
 
@@ -127,6 +129,8 @@ some of them and on three small interpreters. All agreed, but for ill-typed prog
 - A subject that goes wrong on static data is not always refused with `// error n`. A static `/MOD` by zero stops
   the run part way through the output, as in `tl.fs`. An IF on a static pair fails in `tl.fs` and the compilers, and in `mix.fs` runs
   out of memory. A subject that reads static input for ever, past its end, is not stopped.
+- An annotated program may still fail later. A recursion that only a dynamic IF ends, through a word that is not a memo point, is unfolded for ever, and `mix.fs` runs out of memory. A row closed while it has values in it, popped when empty, or given
+  wrong widths (`WORD:i:j`) gives a residual that `tsk` refuses.
 - Run directly, `mix.fs` takes 5.8 times `tl.fs`'s interactions on the toy. The likely cause is that it copies the
   program at each item; a generated compiler has the program static. The ratio is the toy's: on a pattern matcher
   with a long pattern `mix.fs` is the faster (1.8 s against 61 s at 400 characters), as `tl.fs`'s time there grows faster than the pattern.
