@@ -113,11 +113,17 @@
 : I-OP ( Z x -- Z ) UNPAIR UNPAIR SWAP IF D-OP ELSE DROP S-OP THEN ;
 : I-EMITN ( Z x -- Z )
   UNPAIR -ROT UNPAIR -ROT PLAN ROT UNPAIR -ROT ADROPN ROT CODES SWAP DPUSHN ;
-\ Push the entries js of l, in order.
+\ Push the entries js of l, in order. js is static, so an entry is copied only if js names it
+\ again later, and then it alone: the frame may hold the whole interpreted program.
+: GET ( l j -- l v )
+  DUP 0= IF DROP UNCONS SWAP DUP ROT CONS SWAP ELSE 1 - SWAP UNCONS ROT GET -ROT CONS SWAP THEN ;
+: HAS ( js j -- f )
+  SWAP NIL? IF DROP DROP 0 ELSE UNCONS -ROT OVER = IF DROP DROP 1 ELSE HAS THEN THEN ;
+: PICK1 ( l j js -- l v ) OVER HAS IF GET ELSE TAKE THEN ;
 : PICKS ( Z l js -- Z )
   NIL? IF DROP DROP
-  ELSE UNCONS PAIR OVER OVER UNPAIR DROP NTH ROT PAIR ROT SWAP UNPAIR -ROT APUSH
-    -ROT SWAP UNPAIR NIP PICKS THEN ;
+  ELSE UNCONS DUP -ROT PAIR ROT SWAP UNPAIR PICK1
+    PAIR ROT SWAP UNPAIR SWAP -ROT APUSH ROT ROT SWAP PICKS THEN ;
 : I-PERM ( Z x -- Z ) UNPAIR -ROT UNPAIR -ROT APOPN ROT PICKS SWAP CODES ;
 
 \ ---- Input and output ----
