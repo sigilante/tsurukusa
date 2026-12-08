@@ -104,9 +104,9 @@ DYN_TAIL = __import__('os').environ.get('MIX_DYN_TAIL', '')
 # MIX_LAYOUT=1 (rung 3, step 9): arrange many slots at once (perm_code) where that is cheaper. 2: also let a join keep
 # the order its slots already have in one of the arms. 3: also leave a slot both arms return
 # unchanged where it is. 4: also the frame rule: a residual word is not passed a slot it
-# only hands back, or never looks at; the caller keeps it (Mix.frame). 0 (the default): each
+# only hands back, or never looks at; the caller keeps it (Mix.frame). The entry is passed all. 0 (the default): each
 # slot not already in place is rolled up in turn. Above 4 is as 4.
-LAYOUT = int(__import__('os').environ.get('MIX_LAYOUT', 0))
+LAYOUT = int(__import__('os').environ.get('MIX_LAYOUT') or 0)
 # MIX_JOIN_SHARE=1 (rung 3): at a join, positions that hold the same pair of values (this
 # in one arm, that in the other) become one value, as in anti-unification: an inner mix's
 # slot number, kept both on its stack and in its list of slots, stays one number.
@@ -833,7 +833,7 @@ class Mix:
         w = self.words[key[0]]
         args = [instantiate(sk, self.fresh) for sk in key[1]]
         params = [x for a in args for x in leaves(a, [])]
-        if LAYOUT < 4:
+        if LAYOUT < 4 or key == self.root:      # the entry's caller passes all its inputs
             return self.spec_body(key, w, args, params, frozenset())
         while True:
             held = self.held.get(key, frozenset(range(len(params))))
@@ -850,6 +850,7 @@ class Mix:
                 finally:
                     used, self.watch = self.watch, None
                     self.held[key] = frozenset(i for i in held if params[i] not in used)
+                    assert self.held[key] < held        # so this loop ends
                     self.changed = True
 
     def use(self, st, reqs):

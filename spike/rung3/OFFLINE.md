@@ -785,3 +785,14 @@ Measured first: memo points by call site (bta.py: CALLER>WORD) instead of by wor
 - By hand, with scripts not kept in the repository: the charging of tokens, the pass-through count, the seeds.
 - What this does not do: the layout is mix.py's. Of rung 4's chain (LADDER.md) only the first compiler
   generator is made by mix.py; what that one makes is laid out by the specializer in L0, which has none of this.
+- Reviewed by the Gnome and the Angel. The Gnome compared about 2,500 groups (a random program and a choice of
+  mix.py's switches) at every level with the direct compile and with master's mix.py, and found one defect: at level
+  4 the entry word was not passed an input it never uses, so its caller, which passes all, broke (31 of 157 groups
+  whose entry may ignore an input; not the compilers here, whose entry takes none). The entry is now passed
+  everything; rung 2's run.sh has the case (part 5, so 180 ok). After the fix: those 157 groups, and 559
+  from new seeds, with no wrong output; rung 2's 63 residuals at 0 and at 4, and the row toy's compiler at 4, byte for
+  byte as before it. The compiler of tsk.fs's interpreter was not made again after the review's changes to mix.py.
+  Also fixed: an empty MIX_LAYOUT crashed mix.py, and is now 0; comments the Angel found loose or out of date.
+- Left: a level can be worse than 0 on a small program. The worst seen: 1.34 times the text (level 2) and 1.31
+  (level 4), and 1.05 times the interactions. Each choice is the cheapest for its own placement, not for the program.
+- Not tested: random programs with a static input file, or with MIX_DIV (those timed out at every level, master's included).
