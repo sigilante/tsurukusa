@@ -12,7 +12,10 @@
 #                       inputs, and the error all must print, if any
 #   ./check.sh tsk      cog1(tsk.fs's interpreter); that compiler's output on rung 3's 63 programs and on
 #                       tsk.fs is that of rung 3's generated compiler, and its tsk writes tsk's net
-#   ./check.sh all      first, cogen, toy, small, tsk (the last three need cogen's output, for this mix.fs)
+#   ./check.sh bta      bta.fs, the analysis in L0, writes bta.py's annotations, byte for byte: of mix.fs, rung 3's
+#                       toyra-nc.fs and toyra.fs, and the cases without PAIRS; it refuses the programs of
+#                       refused/, as bta.py does; and cog1, given bta.fs's annotations of mix.fs, writes cog1
+#   ./check.sh all      first, cogen, toy, small, bta, tsk (all but first need cogen's output, for this mix.fs)
 # "mix.fs" as an argument is its annotations, from bta.py with the memo points SPEC below.
 # "The same definitions": cmpdefs.py. Needs IVM (the ivm binary, built from Vine; see the top README),
 # gtimeout (GNU timeout) and memcap (a local wrapper that caps a job's memory; MEMCAP= for none). A run is
@@ -105,6 +108,24 @@ small() {
   [ "$n $e $d" = "16 4 7" ] || die "small: $n cases, $e errors, $d run; not 16, 4, 7"
   echo "ok   small: $n cases, $e of them errors, as tl.fs's and the compilers'; $((n - e)) as tlmix.py's; $d residuals run"
 }
+ann() { # program memo-points output: by bta.fs
+  { echo "$2 ;" | tr , ' '; cat $1; } > $O/bta-in.txt
+  gtimeout 300 "$IVM" run $O/bta.iv < $O/bta-in.txt > $3 2> $3.st || die "bta: $1: $(head -1 $3.st)"; }
+bta() {
+  cog bta; command cp -f bta.fs $O/bta.fs; tsk $O/bta; n=0 e=0
+  same() { python3 $R/bta.py $1 "$2" --enc > $O/bta-py.txt || die "bta: bta.py refuses $1"
+    ann $1 "$2" $3; cmp $3 $O/bta-py.txt || die "bta: $1"; n=$((n + 1)); }
+  same mix.fs $SPEC $O/bta-mix.txt; i=$(tot $O/bta-mix.txt.st)
+  same ../rung3/toyra-nc.fs READ $O/bta-out.txt; same ../rung3/toyra.fs READ,EVAL,CONCAT $O/bta-out.txt
+  for f in cases/*.fs; do m=$(sed -n 's/^\\ spec: //p' $f); case $m in *PAIRS*) ;; *) same $f "$m" $O/bta-out.txt;; esac; done
+  for f in refused/*.fs; do
+    python3 $R/bta.py $f "" --enc > $O/bta-py.txt 2> /dev/null && die "bta: bta.py takes $f"
+    ann $f "" $O/bta-out.txt; [ "$(head -1 $O/bta-out.txt)" = "$(sed -n '1s/^\\ //p' $f)" ] && ! grep -qv '^// error' $O/bta-out.txt || die "bta: $f: $(head -1 $O/bta-out.txt)"; e=$((e + 1))
+  done
+  [ "$n $e" = "13 4" ] || die "bta: $n programs and $e refused, not 13 and 4"
+  run $O/cog1.iv $O/bta-mix.txt $O/cog3.fs; cmp $O/cog1.fs $O/cog3.fs || die "bta: cog1 from bta.fs's annotations"
+  echo "ok   bta: $n programs' annotations are bta.py's, mix.fs's in $i interactions; $e refused; cog1 reproduces itself from them"
+}
 tski() {
   need $R/out/tsk/ann.txt $R/out/tsk/self.txt $R/out/tsk/selfc.fs $R/out/tsk/c-c-fib.fs
   cog tsk
@@ -123,7 +144,7 @@ tski() {
   echo "ok   tsk: tsk.fs in $(tot $O/self.fs.st) interactions, as rung 3's; that tsk writes boot/tsk.iv from tsk.fs in $(tot $O/self-net.iv.st)"
 }
 case ${1:-all} in
-first) first;; cogen) cogen;; toy) toy;; small) small;; tsk) tski;;
-all) first; cogen; toy; small; tski;;
-*) echo "usage: check.sh first|cogen|toy|small|tsk|all"; exit 2;;
+first) first;; cogen) cogen;; toy) toy;; small) small;; bta) bta;; tsk) tski;;
+all) first; cogen; toy; small; bta; tski;;
+*) echo "usage: check.sh first|cogen|toy|small|bta|tsk|all"; exit 2;;
 esac

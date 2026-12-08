@@ -49,7 +49,7 @@ itself and compilers that lost a value (found in review). Comparing outputs is w
 | | size | made by `cog1` in | checked |
 |---|---|---|---|
 | `mix.fs` itself | | | its residuals are `tl.fs`'s, byte for byte: 11 programs on the row toy |
-| `cog1` | 552,318 bytes | 1.61G | reproduces itself |
+| `cog1` | 552,336 bytes | 1.61G | reproduces itself |
 | the row toy's compiler | 116,018 bytes | 87.5M | its output is `tl.fs`'s on the 11 programs |
 | `tsk.fs`'s interpreter's compiler | 460,327 bytes | 1.45G, 40 s | its output is that of rung 3's compiler on the 63 programs and on `tsk.fs`; the `tsk` it makes from `tsk.fs` writes `boot/tsk.iv` |
 
@@ -60,6 +60,22 @@ The compiler of `tsk.fs`'s interpreter beside rung 3's, which `mix.py` made in 7
 | size | 563,393 bytes | 460,327 bytes |
 | 63 programs | 94.5M, 5.5 times `tsk` | 125.2M, 7.3 times `tsk` |
 | `tsk.fs` | 2.71G, 22 times `tsk` | 2.91G, 24 times `tsk` |
+
+## The analysis in L0
+
+`bta.fs` is `bta.py` in L0, for static and dynamic values only: no row, no pairs kept apart (`ROW=`, `PAIRS=`), no
+`CALLER>WORD`. `mix.fs` needs none of these. `bta.fs` writes `bta.py`'s annotations of `mix.fs`, byte for byte, in 167M interactions (2.4 s), and
+from them `cog1` writes itself. So, given `cog1`'s net, the step from `mix.fs`'s source to `cog1` has no Python in it (`check.sh bta`).
+The first `cog1` was still started by Python (the chain above).
+
+- The parser and the effect check are `tsk.fs`'s.
+- The table has an entry for each (word, signature). A signature is one number, so an entry is cheap to copy. Every variant is walked in turn until nothing changes.
+- The shuffles are found depth first with a growing bound, which needs no set of states seen and finds the same code as `bta.py`'s
+  breadth-first search. It stops at 6 steps and does not use PAIR, so it refuses to lift a static value from under three dynamic ones, as its own source, without memo points, needs.
+- Variants are numbered as they are met, now in `bta.py` too. (They were sorted by name.) That changed `cog1`'s size from 552,318 to 552,336 bytes.
+
+On 739 random programs of the earlier review, with any `PAIRS` dropped, 623 gave the same annotations; 113 underflow the stack, and `bta.fs` refuses them as
+`tsk` does, where `bta.py` took them; 3 needed such a lift. Writing it also showed that `bta.py` dropped an IF's arm that never returns, without a word, and so changed what the program did. `bta.py` now refuses both.
 
 ## What the tests can see
 
@@ -80,8 +96,8 @@ some of them and on three small interpreters. All agreed, but for ill-typed prog
   the run part way through the output, as in `tl.fs`. An IF on a static pair fails in `tl.fs` and the compilers, and in `mix.fs` runs
   out of memory. A subject that reads static input for ever, past its end, is not stopped.
 
-- The annotations come from `bta.py`, in Python, and so do the shuffles in them. The analysis is not
-  in L0, and neither is the outer of step 1; `cog1` and all it makes are written by L0 programs.
+- The row toy and `tsk.fs`'s interpreter need the row and `PAIRS=1`, so their annotations still come from `bta.py`, in Python.
+  So does the outer of step 1; `cog1` and all it makes are written by L0 programs.
 - Run directly, `mix.fs` takes 5.8 times `tl.fs`'s interactions on the toy. The likely cause is that it copies the
   program at each item; a generated compiler has the program static. The ratio is the toy's: on a pattern matcher
   with a long pattern `mix.fs` is the faster (1.8 s against 61 s at 400 characters), as `tl.fs`'s time there grows faster than the pattern.

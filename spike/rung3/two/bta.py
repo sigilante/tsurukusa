@@ -53,7 +53,7 @@ must be built.
 
 Refusals (exit with "bta: ..."): a SPEC that names an undefined word; IF arms that leave different depths, or of which only one has
 the row; a word that leaves more or fewer items than its effect declares; a word that never
-returns; misuse of the row; more than 4 slots held over the row (a growing h); an unknown
+returns, or a call of one; a stack underflow; misuse of the row; more than 4 slots held over the row (a growing h); an unknown
 primitive or item; a shuffle the search does not find.
 """
 import os
@@ -241,10 +241,15 @@ class BTA:
     def plan(self, bts, want):
         return plan(list(bts), list(want)) if self.final else None
 
+    def need(self, st, n, what):
+        if len(st) < n:
+            refuse(f'stack underflow at {what} in {self.cur}')
+
     # -- moving leaves
 
     def shuffle(self, p, st, out):
         n, idx = SHUF[p]
+        self.need(st, n, p)
         ins = st[len(st) - n:]
         del st[len(st) - n:]
         st.extend(ins[i] for i in idx)
@@ -340,6 +345,7 @@ class BTA:
                 for c in it[1]:
                     out += [('lit', ord(c)), ('emit', 'S')]
             elif k == 'if':
+                self.need(st, 1, 'IF')
                 f = st.pop()
                 if isp(f) or f == 'R':
                     refuse(f'IF on a pair or the row in {self.cur}')
@@ -369,10 +375,12 @@ class BTA:
             out.append(('key',))
             return
         if p == 'EMIT':
+            self.need(st, 1, p)
             return self.dynamic([st.pop()], p, 0, out)
         if p not in OPS:
             refuse(f'unknown primitive {p}')
         n, m = OPS[p]
+        self.need(st, n, p)
         ins = st[len(st) - n:]
         del st[len(st) - n:]
         if p == 'UNPAIR' and isp(ins[0]):
@@ -394,7 +402,10 @@ class BTA:
         if w in self.row:
             self.rowop(self.row[w], st, out)
             return True
+        if w not in self.words:
+            refuse(f'{self.cur} calls {w}, which is not defined')
         W = self.words[w]
+        self.need(st, W.ins, w)
         args = tuple(st[len(st) - W.ins:])
         del st[len(st) - W.ins:]
         memo = w in self.memo or (self.cur, w) in self.pairs
@@ -411,6 +422,8 @@ class BTA:
             self.changed = True
         self.keyof[self.name(key)] = key
         if self.out[key] is None:
+            if self.final:       # the rest of the path, this call with it, would be lost
+                refuse(f'{self.cur} calls {w}, which never returns')
             return False
         st.extend(self.out[key])
         out.append(('call', self.name(key), memo))
