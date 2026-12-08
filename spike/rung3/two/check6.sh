@@ -1,5 +1,5 @@
 #!/bin/sh
-# Steps 7 and 8 (OFFLINE.md), rung 3's own test: tsk.fs's interpreter (tski.fs, made by mktski.py) as
+# Steps 7 to 9 (OFFLINE.md), rung 3's own test: tsk.fs's interpreter (tski.fs, made by mktski.py) as
 # the subject, and the generated compiler beside tsk.
 #   ./check6.sh py       tlmix.py's first projections: each residual runs as tsk's direct compile
 #                        of the same source, with the work of both summed
@@ -8,15 +8,15 @@
 #   ./check6.sh self     tsk.fs itself as the program: the residual, a tsk, writes the net tsk writes
 #                        for tsk.fs (a minute)
 #   ./check6.sh selfc    the generated compiler on tsk.fs: its output is tlmix.py's, and is a tsk that
-#                        writes tsk's net for tsk.fs (run comp, self first; 2 minutes, 1.6 GB)
+#                        writes tsk's net for tsk.fs (run comp, self first; 2 minutes, 1.3 GB)
 #   ./check6.sh comp     the compiler: its output is tlmix.py's for every program (words renamed;
 #                        so it runs as py found), and its work beside tsk's (run py, second first)
 # The programs: rung 2's cases (reading n), its review programs (progs/), and tests/*.fs; the
 # err_* tests, which tsk refuses, must print what tski.fs prints. ONLY=regex picks some (l0 takes
-# 1 to 30G interactions a program, so pick; second took 31 to 38 minutes, py 2, comp 2).
+# 1 to 30G interactions a program, so pick; second took 72 minutes with MIX_LAYOUT=4, 31 to 38 without; py 2, comp 2).
 # "Is tlmix.py's" (l0, comp): the same definitions, with the same numbers, once each residual word
 # NAME-n is renamed Xn; the order of the definitions is not compared. second runs mix.py with
-# MIX_DIV_GO_ON=1 (GO_ON= turns it off) and MIX_DEEP=200000.
+# MIX_DIV_GO_ON=1 (GO_ON= turns it off), MIX_DEEP=200000 and MIX_LAYOUT=4 (step 9; MIX_LAYOUT=0: off).
 # comp and selfc test the compiler second last made: after a change to tl.fs, bta.py, mktski.py or
 # mix.py, run second again first.
 # Needs IVM (the ivm binary), gtimeout (GNU timeout) and memcap (caps a job's memory; MEMCAP= for
@@ -91,7 +91,7 @@ l0)
   [ $bad = 0 ];;
 second)
   start=$(date +%s)
-  gtimeout ${CAP:-7200} env MIX_TRACE=1 MIX_DIV=$DIV MIX_DIV_GO_ON=${GO_ON-1} MIX_DEEP=200000 ${MEMCAP-memcap} python3 $R2/mix.py tl.fs MAIN 0 $O/ann.txt > $O/comp.fs 2> $O/comp.err
+  gtimeout ${CAP:-7200} env MIX_TRACE=1 MIX_LAYOUT=${MIX_LAYOUT-4} MIX_DIV=$DIV MIX_DIV_GO_ON=${GO_ON-1} MIX_DEEP=200000 ${MEMCAP-memcap} python3 $R2/mix.py tl.fs MAIN 0 $O/ann.txt > $O/comp.fs 2> $O/comp.err
   echo "second projection: exit $?, $(( $(date +%s) - start )) s, $(wc -c < $O/comp.fs) bytes; $(grep -a '^\\ mix:\|^mix\|^[A-Z.=+-]*: ' $O/comp.err | tail -1 | cut -c1-200)";;
 comp)
   { cat $O/comp.fs; echo ': MAIN ( -- ) MAIN-0 ;'; } > $O/compiler.fs

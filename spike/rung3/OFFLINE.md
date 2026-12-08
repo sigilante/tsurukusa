@@ -737,3 +737,62 @@ Measured first: memo points by call site (bta.py: CALLER>WORD) instead of by wor
   nothing, on error paths too; and compared 12 random programs through the generated compiler and 8 through
   tl.fs. Fixed: wording, the missing script (cost.sh), a warning in check6.sh that comp and selfc
   test the compiler last made. Noted in tl.fs: it refuses SKEY under a dynamic IF where tlmix.py may not.
+
+## Step 9 log: the stack shuffling
+
+- 2026-12-08 (branch rung3f). Neal: "let's fix the stack shuffling." The change is to the outer, `mix.py`,
+  behind `MIX_LAYOUT` (0, the default, to 4; each level adds to the one before). tl.fs is not touched.
+- Where the shuffles came from, in the row toy's compiler (each token charged to the place in mix.py that
+  emitted it): 71% from settling a body or an IF's arm on a fixed order, 21% from placing a call's arguments.
+  Both put 8 to 14 slots in order by rolling each up in turn. The Poet asked how much of that state a word
+  looks at: the median large word handed back 6 of its slots as it got them.
+- The levels, on the row toy's compiler (`GO_ON=1 MIX_LAYOUT=n ./check4.sh row`; 11 programs; every level's outputs
+  are tl.fs's, byte for byte):
+
+  | MIX_LAYOUT | | bytes | interactions |
+  |---|---|---|---|
+  | 0 | each slot rolled up in turn | 1,201,107 | 7.92M |
+  | 1 | one permutation of the whole stack: the slots already in order stay, the others move | 499,368 | 5.84M |
+  | 2 | also, an IF's arms may meet in the order one of them already has | 342,396 | 5.44M |
+  | 3 | also, a slot both arms return unchanged stays where it is | 330,125 | 5.44M |
+  | 4 | also the frame rule: a word is not passed a slot it only hands back, or never looks at | 144,973 | 3.69M |
+
+- The frame rule is found by iteration. A word is first taken to use none of its parameters; when it needs one
+  it was not passed, it is specialized again with it. A set of unused parameters only shrinks. The first version
+  learned one slot per run and forgot them when a Bottom or a Restart cut the run short: the compiler of tsk.fs's
+  interpreter was not done in two hours (another session's jobs may have shared the machine for part of it).
+  Now one more run, whose code is thrown away, finds them all, and they are remembered. The toy's compiler is
+  byte for byte what the first version made.
+- The compiler of tsk.fs's interpreter, with MIX_LAYOUT=4 (`check6.sh second`, `comp`, `selfc`):
+
+  | | step 8 | step 9 |
+  |---|---|---|
+  | size | 4,111,359 bytes, 798,000 tokens | 563,393 bytes, 119,000 tokens |
+  | PAIR, UNPAIR, ROT and SWAP, of the tokens | 95% | 71% |
+  | 63 programs | 259.8M interactions, 15 times tsk | 94.5M, 5.5 times tsk |
+  | tsk.fs itself | 4.36G, 36 times tsk, 1.6 GB | 2.71G, 22 times tsk, 1.3 GB |
+  | making it | 2251 s, 16 passes, 285 keys | 4300 s, 27 passes, 248 keys |
+
+  Its output is still tlmix.py's for all 63 and for tsk.fs, and the tsk it makes writes tsk's net for tsk.fs in
+  tsk's 120,887,277 interactions.
+- Rung 2's suite (`MIX_LAYOUT=4 O=out-lay4 ./run.sh`): 178 ok, 0 FAIL with MIX_LAYOUT=4 and with it off. Off, the 63 residuals are byte for byte
+  those of step 8. At 4, 4 of them are smaller and none larger.
+- check4.sh and check6.sh now set MIX_LAYOUT=4 (MIX_LAYOUT=0 turns it off); mix.py's own default is off.
+  check1 24/24; check2 28/28; check3 14/14, 52/52; check5 28/28; check4 nc 10/10, 60/60 (1.7M interactions, step
+  8: 4.1M), full 8/8, 28/28 (5.9M, step 8: 9.3M), row 11/11, 46/46 (3.7M, step 8: 7.9M).
+- Hash seeds, at level 4: the row toy's compiler under 0, 1 and 2, and rung 2's 63 residuals under 0 and 1, byte
+  for byte the same. Not tried: the compiler of tsk.fs's interpreter under two seeds.
+- By hand, with scripts not kept in the repository: the charging of tokens, the pass-through count, the seeds.
+- What this does not do: the layout is mix.py's. Of rung 4's chain (LADDER.md) only the first compiler
+  generator is made by mix.py; what that one makes is laid out by the specializer in L0, which has none of this.
+- Reviewed by the Gnome and the Angel. The Gnome compared about 2,500 groups (a random program and a choice of
+  mix.py's switches) at every level with the direct compile and with master's mix.py, and found one defect: at level
+  4 the entry word was not passed an input it never uses, so its caller, which passes all, broke (31 of 157 groups
+  whose entry may ignore an input; not the compilers here, whose entry takes none). The entry is now passed
+  everything; rung 2's run.sh has the case (part 5, so 180 ok). After the fix: those 157 groups, and 559
+  from new seeds, with no wrong output; rung 2's 63 residuals at 0 and at 4, and the row toy's compiler at 4, byte for
+  byte as before it. The compiler of tsk.fs's interpreter was not made again after the review's changes to mix.py.
+  Also fixed: an empty MIX_LAYOUT crashed mix.py, and is now 0; comments the Angel found loose or out of date.
+- Left: a level can be worse than 0 on a small program. The worst seen: 1.34 times the text (level 2) and 1.31
+  (level 4), and 1.05 times the interactions. Each choice is the cheapest for its own placement, not for the program.
+- Not tested: random programs with a static input file, or with MIX_DIV (those timed out at every level, master's included).

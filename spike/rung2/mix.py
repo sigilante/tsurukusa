@@ -54,6 +54,8 @@ Policy:
   referenced is dropped. Operands already in order on top stay put; two or three are fetched
   in the cheapest order and then reordered by SWAP/ROT; a first operand copied from depth 2
   is moved up and copied there (ROT DUP).
+  That is the default; MIX_LAYOUT (below) arranges whole stacks at once, and at 4 does not
+  pass a residual word the slots it only hands back.
 
 Each new memo key restarts the run from scratch, so time grows roughly quadratically with
 the number of residual words (the Witchhunter measured 24 s for 10 independent recursive
@@ -61,7 +63,7 @@ words, 184 s for 20). A static /MOD by zero is left to run time, as the direct c
 
 Refusals (exit 1 with a message): "static data grows in structure"; "unfolding too deep"
 (20000 nested unfoldings: also plain non-terminating static recursion); "no fixpoint" (100
-completed passes with output shapes still changing; restarts are not counted); "a residual word reads static input"; "the arms of a dynamic IF read different
+completed passes with output shapes, or MIX_LAYOUT=4's frames, still changing; restarts are not counted); "a residual word reads static input"; "the arms of a dynamic IF read different
 amounts of static input".
 """
 import sys
@@ -99,6 +101,12 @@ _dl = __import__('os').environ.get('MIX_DYN_LEN')
 DYN_LEN = int(_dl) if _dl else None
 DYN_LO, DYN_HI = map(int, __import__('os').environ.get('MIX_DYN_CHARS', '0,255').split(','))
 DYN_TAIL = __import__('os').environ.get('MIX_DYN_TAIL', '')
+# MIX_LAYOUT=1 (rung 3, step 9): arrange many slots at once (perm_code) where that is cheaper. 2: also let a join keep
+# the order its slots already have in one of the arms. 3: also leave a slot both arms return
+# unchanged where it is. 4: also the frame rule: a residual word is not passed a slot it
+# only hands back, or never looks at; the caller keeps it (Mix.frame). The entry is passed all. 0 (the default): each
+# slot not already in place is rolled up in turn. Above 4 is as 4.
+LAYOUT = int(__import__('os').environ.get('MIX_LAYOUT') or 0)
 # MIX_JOIN_SHARE=1 (rung 3): at a join, positions that hold the same pair of values (this
 # in one arm, that in the other) become one value, as in anti-unification: an inner mix's
 # slot number, kept both on its stack and in its list of slots, stays one number.
@@ -373,12 +381,25 @@ def call_reqs(v, g, out):
     return out
 
 
+def call_vals(v, g, out):
+    """The values that call_reqs asks for, in its order."""
+    if g[0] == 'V':
+        out.append(v)
+    elif g[0] == 'P':
+        call_vals(v[2], g[2], out)
+        call_vals(v[1], g[1], out)
+
+
 class Restart(Exception):
     pass
 
 
 class Bottom(Exception):
     pass
+
+
+class Touched(Exception):
+    """A residual word uses slots it was thought only to hand back (MIX_LAYOUT=4)."""
 
 
 # ---------------------------------------------------------------- residual code
@@ -434,6 +455,87 @@ def reorder(n, perm):
     return seen[goal]
 
 
+def move(d, e):
+    """Move the slot at depth d to depth e; the others keep their order."""
+    if d == e:
+        return []
+    if d >= 2 and e >= 2:
+        return ['PAIR'] + move(d - 1, e - 1) + ['UNPAIR']
+    if e < 2:
+        return roll(d) + ['SWAP'] * e
+    return ['SWAP'] * d + unroll(e)
+
+
+def weight(code):
+    """What a shuffle costs, for comparing two: each PAIR (it meets an UNPAIR), DUP and OVER
+    counts 10, so that its length (text only: SWAP and ROT are free in a net) breaks ties."""
+    return 10 * sum(t in ('PAIR', 'DUP', 'OVER') for t in code) + len(code)
+
+
+def tidy(code):
+    """Cancel neighbours that undo each other."""
+    out = []
+    for t in code:
+        out.append(t)
+        while True:
+            if out[-2:] in (['UNPAIR', 'PAIR'], ['PAIR', 'UNPAIR'], ['SWAP', 'SWAP']):
+                del out[-2:]
+            elif out[-3:] == ['ROT', 'ROT', 'ROT']:
+                del out[-3:]
+            else:
+                break
+    return out
+
+
+_perm = {}
+
+
+def perm_code(perm):
+    """Shuffles after which slot i (0 = bottom) holds what slot perm[i] held. Slots at the
+    bottom already in place are left out. Of the rest, up to three are reordered by SWAP and
+    ROT; of more, a longest increasing subsequence stays and the others move one by one, in the
+    cheapest of four orders. Cached in _perm."""
+    k = 0
+    while k < len(perm) and perm[k] == k:
+        k += 1
+    perm = tuple(p - k for p in perm[k:])
+    n = len(perm)
+    if n <= 1:
+        return []
+    if perm in _perm:
+        return _perm[perm]
+    if n <= 3:
+        start = [perm.index(j) for j in range(n)]
+        _perm[perm] = reorder(n, start)
+        return _perm[perm]
+    # cur: the slots by their place in the goal, bottom first; sort it
+    cur0 = [perm.index(j) for j in range(n)]
+    best = [[x] for x in cur0]
+    for i in range(n):
+        for j in range(i):
+            if cur0[j] < cur0[i] and len(best[j]) + 1 > len(best[i]):
+                best[i] = best[j] + [cur0[i]]
+    stay = set(max(best, key=len))
+    movers = [x for x in cur0 if x not in stay]
+    codes = []
+    for order in (movers, movers[::-1], sorted(movers), sorted(movers, reverse=True)):
+        cur, fixed, code = list(cur0), set(stay), []
+        for x in order:
+            i = cur.index(x)
+            rest = cur[:i] + cur[i + 1:]
+            # right above the largest fixed slot that belongs below x, as high as allowed
+            lo = max([q + 1 for q, y in enumerate(rest) if y in fixed and y < x], default=0)
+            hi = min([q for q, y in enumerate(rest) if y in fixed and y > x], default=len(rest))
+            q = min(range(lo, hi + 1), key=lambda q: (weight(move(n - 1 - i, n - 1 - q)), -q))
+            code += move(n - 1 - i, n - 1 - q)
+            cur = rest[:q] + [x] + rest[q:]
+            fixed.add(x)
+        assert cur == sorted(cur)
+        codes.append(tidy(code))
+    _perm[perm] = min(codes, key=weight)
+    return _perm[perm]
+
+
 class Fork:
     """The result of a dynamic IF not yet joined (MIX_CPS): st is the state at the IF (its
     flag consumed), a and b the arms' results (State, Fork, or None for bottom)."""
@@ -485,6 +587,76 @@ class State:
             self.res.pop(i)
 
     def place(self, reqs, fresh, keep=()):
+        """Bring reqs to the top, in order (see place1), emitting the code; returns how many.
+        With MIX_LAYOUT, the cheaper (weight) of place1's way and place2's."""
+        if not LAYOUT:
+            return self.place1(reqs, fresh, keep)
+        one = State(self.ast, list(self.res), [], self.inp)
+        all_ = State(self.ast, list(self.res), [], self.inp)
+        n = one.place1(reqs, fresh, keep)
+        assert all_.place2(reqs, keep) == n
+        best = min(one, all_, key=lambda s: weight(s.code))
+        self.res = best.res
+        self.code.extend(best.code)
+        return n
+
+    def place2(self, reqs, keep=()):
+        """As place1: first the operands that must be made (pairs built, slots copied,
+        literals) on top, then one permutation of the whole stack."""
+        flat = []
+        for r in reqs:
+            flat += leaves(r[1], []) if r[0] == 'build' else [r[1]] if r[0] == 'var' else []
+        left = self.refs(flat + list(keep))
+        item = [None] * len(reqs)
+
+        def fetch(v, tag):
+            d = len(self.res) - 1 - self.res.index(v)
+            left[v] -= 1
+            if left[v]:
+                self.emit(*pick(d))
+            else:
+                self.emit(*roll(d))
+                self.res.remove(v)
+            self.res.append(tag)
+
+        def build(p, tag):
+            if p[0] in NUM:
+                self.emit(str(p[1]))
+                self.res.append(tag)
+            elif p[0] == 'V':
+                fetch(p[1], tag)
+            else:
+                build(p[1], tag + (0,))
+                build(p[2], tag + (1,))
+                self.emit('PAIR')
+                self.res[-2:] = [tag]
+        for j, r in enumerate(reqs):
+            if r[0] == 'build':
+                item[j] = ('new', j)
+                build(r[1], item[j])
+        for j, r in enumerate(reqs):
+            if r[0] == 'var':
+                if left[r[1]] > 1:
+                    item[j] = ('new', j)
+                    fetch(r[1], item[j])
+                else:
+                    left[r[1]] -= 1
+                    item[j] = r[1]
+        for j, r in enumerate(reqs):
+            if r[0] == 'lit':
+                item[j] = ('new', j)
+                self.emit(str(r[1]))
+                self.res.append(item[j])
+        moved = set(item)
+        goal = [x for x in self.res if x not in moved] + item
+        at = {x: i for i, x in enumerate(self.res)}
+        assert len(at) == len(self.res) == len(goal)
+        self.emit(*perm_code(tuple(at[x] for x in goal)))
+        self.res = goal[:len(goal) - len(reqs)] + [q[1] if q[0] == 'var' else x
+                                                   for q, x in zip(reqs, item)]
+        return len(reqs)
+
+    def place1(self, reqs, fresh, keep=()):
         """Bring reqs (('var', v) | ('lit', n) | ('build', P)) to the top, in order.
         A var still wanted afterwards (in ast, in later reqs, or in keep) is copied."""
         flat = []
@@ -541,7 +713,7 @@ class State:
                     # the move put the slot above it, and the operation took the slot twice:
                     # `ROT DUP =` in rung 3's self-application compared a value with itself.)
                     # Never a slot of keep: settle needs keep in place at the bottom, and a
-                    # join builds its state on that layout (rung 3, step 4b: a kept slot moved
+                    # join builds its state on that layout (below MIX_LAYOUT=2; rung 3, step 4b: a kept slot moved
                     # above two others, and the compiler read the wrong slots after the join).
                     self.emit(*roll(d), 'DUP')
                     self.res.append(self.res.pop(i))
@@ -625,6 +797,13 @@ class Mix:
         self.dyn = 0           # how many dynamic IFs we are inside
         self.memo = set()      # keys that become residual words
         self.shapes = {}       # key -> out skeleton (list), learned by iteration
+        # MIX_LAYOUT=4: key -> (held, thru). held: the parameters (by place among the leaves)
+        # the word neither uses nor changes, so is not passed; it only shrinks. thru: for each
+        # dynamic leaf of the outputs, the held parameter it is, or None for a real result.
+        self.frame = {}
+        self.held = {}         # key -> held as known so far, kept when a Bottom or Restart
+                               # ends the word's specialization before its frame is made
+        self.watch = None      # in a watching run (spec_def), the slots used so far
         self.names = {}        # key -> residual word name
         self.defs = {}         # name -> (ins, outs, code)
         self.fresh = itertools.count()
@@ -654,7 +833,41 @@ class Mix:
         w = self.words[key[0]]
         args = [instantiate(sk, self.fresh) for sk in key[1]]
         params = [x for a in args for x in leaves(a, [])]
-        st = State(args, list(params), [], key[2])
+        if LAYOUT < 4 or key == self.root:      # the entry's caller passes all its inputs
+            return self.spec_body(key, w, args, params, frozenset())
+        while True:
+            held = self.held.get(key, frozenset(range(len(params))))
+            try:
+                return self.spec_body(key, w, args, params, held)
+            except Touched as e:
+                # The word uses a slot it was not passed. Run it once more, passed everything
+                # and only watching, to find all such slots at once: a run per slot took the
+                # tsk compiler past two hours. The watching run's code is thrown away
+                # (keys and wanted words it meets are kept: the real run meets them too).
+                self.watch = set(e.args[0])
+                try:
+                    self.spec_body(key, w, args, params, frozenset())
+                finally:
+                    used, self.watch = self.watch, None
+                    self.held[key] = frozenset(i for i in held if params[i] not in used)
+                    assert self.held[key] < held        # so this loop ends
+                    self.changed = True
+
+    def use(self, st, reqs):
+        """MIX_LAYOUT=4: reqs are about to be used. Refuse (Touched) a slot this word is not
+        passed; in a watching run, note the slots instead."""
+        if LAYOUT < 4:
+            return
+        need = {x for q in reqs if q[0] != 'lit'
+                for x in (leaves(q[1], []) if q[0] == 'build' else [q[1]])}
+        if self.watch is not None:
+            self.watch |= need
+        elif not need <= set(st.res):
+            raise Touched(need - set(st.res))
+
+    def spec_body(self, key, w, args, params, held):
+        params_in = [x for i, x in enumerate(params) if i not in held]
+        st = State(list(args), list(params_in), [], key[2])
         self.unfolding.append((key, self.dyn))
         self._push(key, norm_key(key))
         try:
@@ -669,11 +882,25 @@ class Mix:
         old = self.shapes.get(key)
         if old is not None:
             shape = [join_skel(a, b) for a, b in zip(old, shape)]
-        if old != shape:
+        reqs = self.lift_reqs(outs, shape)
+        if self.watch is not None:
+            # a parameter handed back whole is not used
+            mine = set(params)
+            self.use(st, [q for q in reqs if not (q[0] == 'var' and q[1] in mine)])
+            return
+        if LAYOUT > 3:
+            at = {params[i]: i for i in held}
+            thru = [at.get(q[1]) if q[0] == 'var' else None for q in reqs]
+            reqs = [q for q, i in zip(reqs, thru) if i is None]
+            self.use(st, reqs)
+        if old != shape:        # after use: a word with a shape has a frame (call needs both)
             self.shapes[key] = shape
             self.changed = True
-        n = self.settle(st, [], self.lift_reqs(outs, shape))
-        self.defs[self.name_of(key)] = (len(params), n, st.code)
+        n = self.settle(st, [], reqs)
+        if LAYOUT > 3 and self.frame.get(key) != (held, thru):
+            self.frame[key] = (held, thru)
+            self.changed = True
+        self.defs[self.name_of(key)] = (len(params_in), n, st.code)
 
     def settle(self, st, keep, reqs):
         """End a body: leave exactly keep (slots, in order, at the bottom) and then reqs."""
@@ -701,7 +928,7 @@ class Mix:
 
     def lift_reqs(self, outs, shape, other=None):
         # other: the other arm's values; with JOIN_SHARE a pair of values seen before is
-        # not lifted again.
+        # not lifted again, and with MIX_LAYOUT=3 a slot that is the same in both is not lifted.
         reqs, seen = [], set()
 
         def go(v, sk, w):
@@ -712,7 +939,7 @@ class Mix:
                 go(v[1], sk[1], w[1] if w is not None else None)
                 return
             if w is not None:
-                if (v, w) in seen:
+                if LAYOUT > 2 and v == w and v[0] == 'V' or JOIN_SHARE and (v, w) in seen:
                     return
                 seen.add((v, w))
             reqs.append(req_of(v))
@@ -741,6 +968,7 @@ class Mix:
                 rest = items[idx + 1:]
                 if f[0] in NUM:
                     return self.seq((it[1] if f[1] else it[2]) + rest, st, base, outs)
+                self.use(st, [req_of(f)])
                 n = st.place([req_of(f)], self.fresh)
                 st.consume(n)
                 st.gc()
@@ -800,11 +1028,29 @@ class Mix:
         oa, ob = a.ast[base:], b.ast[base:]
         shape = [join_skel(skel(x), skel(y)) for x, y in zip(oa, ob)]
         under = set(x for v in beneath for x in leaves(v, []))
+        if LAYOUT > 2:
+            def same(sk, x, y):
+                if sk[0] == 'P':
+                    same(sk[1], x[1], y[1])
+                    same(sk[2], x[2], y[2])
+                elif sk[0] == 'V' and x == y and x[0] == 'V':
+                    under.add(x[1])
+            for q in zip(shape, oa, ob):
+                same(*q)
         keep = [s for s in st.res if s in under]
-        for arm, outv, oth in ((a, oa, ob), (b, ob, oa)):
-            self.settle(arm, keep, self.lift_reqs(outv, shape, oth if JOIN_SHARE else None))
+        ra, rb = (self.lift_reqs(outv, shape, oth if JOIN_SHARE or LAYOUT > 2 else None)
+                  for outv, oth in ((oa, ob), (ob, oa)))
+        order = None
+        if LAYOUT > 1:
+            order = self.join_order(a, b, [('var', x) for x in keep], ra, rb)
+        else:
+            self.settle(a, keep, ra)
+            self.settle(b, keep, rb)
         assert len(a.res) == len(b.res)
         jv = [next(self.fresh) for _ in range(len(a.res) - len(keep))]
+        res = keep + jv
+        if order:
+            res = [res[i] for i in order]
         it = iter(jv)
 
         def inst(sk, x, y):
@@ -813,6 +1059,8 @@ class Mix:
             if sk[0] == 'P':
                 r = inst(sk[2], x[2], y[2])
                 return ('P', inst(sk[1], x[1], y[1]), r)
+            if LAYOUT > 2 and x == y and x[0] == 'V':
+                return x
             if JOIN_SHARE:
                 if (x, y) in shared:
                     return ('V', shared[(x, y)])
@@ -827,7 +1075,35 @@ class Mix:
         outv = [inst(sk, x, y) for sk, x, y in zip(shape, oa, ob)]
         k = len(st.code)
         code = st.code + ['IF'] + a.code[k:] + ['ELSE'] + b.code[k:] + ['THEN']
-        return State(list(beneath) + outv, keep + jv, code, a.inp)
+        return State(list(beneath) + outv, res, code, a.inp)
+
+    def join_order(self, a, b, keep, ra, rb):
+        """Settle both arms on one order of their slots (keep, then the results), and return it.
+        Any order will do: the cheapest of the plain one and the one each arm already has.
+        The arms are changed in place: their code ends settled, their ast empty."""
+        self.use(a, ra)
+        self.use(b, rb)
+        ra, rb = keep + ra, keep + rb
+        orders = [list(range(len(ra)))]
+        for arm, reqs in ((a, ra), (b, rb)):
+            at, first = {x: i for i, x in enumerate(arm.res)}, {}
+            for i, q in enumerate(reqs):
+                if q[0] == 'var':
+                    first.setdefault(q[1], i)
+            orders.append(sorted(range(len(reqs)), key=lambda i: (
+                at[reqs[i][1]] if reqs[i][0] == 'var' and first[reqs[i][1]] == i else len(at), i)))
+        best = None
+        for o in orders:
+            t = [State([], list(arm.res), [], arm.inp) for arm in (a, b)]
+            for arm, reqs in zip(t, (ra, rb)):
+                self.settle(arm, [], [reqs[i] for i in o])
+            w = sum(weight(x.code) for x in t)
+            if best is None or w < best[0]:
+                best = (w, o, t)
+        for arm, t in zip((a, b), best[2]):
+            arm.ast, arm.res = [], t.res
+            arm.code.extend(t.code)
+        return best[1]
 
     def prim(self, p, st):
         a = st.ast
@@ -903,6 +1179,7 @@ class Mix:
         return True
 
     def residual(self, st, operands, tok, nout):
+        self.use(st, [req_of(x) for x in operands])
         n = st.place([req_of(x) for x in operands], self.fresh)
         st.emit(tok)
         st.consume(n)
@@ -954,11 +1231,25 @@ class Mix:
             reqs = []
             for a, sk in zip(args, g[1]):
                 call_reqs(a, sk, reqs)
+            back = None
+            if LAYOUT > 3:
+                held, thru = self.frame[g]
+                vals = []
+                for a, sk in zip(args, g[1]):
+                    call_vals(a, sk, vals)
+                reqs = [q for i, q in enumerate(reqs) if i not in held]
+                back = iter([None if i is None else vals[i] for i in thru])
+                # what comes back is still wanted while the arguments are placed
+                low = len(st.ast)
+                st.ast.extend(vals[i] for i in thru if i is not None)
+            self.use(st, reqs)
             n = st.place(reqs, self.fresh)
+            if LAYOUT > 3:
+                del st.ast[low:]
             st.emit(self.name_of(g))
             st.consume(n)
             for sk in self.shapes[g]:
-                st.ast.append(self.inst_out(sk, st))
+                st.ast.append(self.inst_out(sk, st, back))
             st.gc()
             return
         nk = norm_key(key)
@@ -1077,12 +1368,16 @@ class Mix:
                 return None
         return self.bound(go(r), base, outs)
 
-    def inst_out(self, sk, st):
+    def inst_out(self, sk, st, back=None):
+        # back: for each dynamic leaf, the caller's own value if the word was not passed it
         if sk[0] in NUM:
             return sk
         if sk[0] == 'P':
-            r = self.inst_out(sk[2], st)
-            return ('P', self.inst_out(sk[1], st), r)
+            r = self.inst_out(sk[2], st, back)
+            return ('P', self.inst_out(sk[1], st, back), r)
+        x = next(back) if back is not None else None
+        if x is not None:
+            return x
         v = next(self.fresh)
         st.res.append(v)
         return ('V', v)
@@ -1133,7 +1428,7 @@ class Mix:
             if not self.changed and not self.saw_bottom:
                 self.restarts = restarts
                 return root, passes - 1
-        raise SystemExit('no fixpoint after 100 passes (output shapes still changing)')
+        raise SystemExit('no fixpoint after 100 passes (output shapes, or MIX_LAYOUT=4\'s frames, still changing)')
 
 
 def render(mix, root):

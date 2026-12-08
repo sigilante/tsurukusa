@@ -15,6 +15,8 @@
 #  4. progs: whole programs from the review (progs/README.md) through mix(tsk.fs, source),
 #            on each line of NAME.in (else of progs/default.in) as input, against the
 #            direct compile.
+#  5. entry: a residual entry word takes every input of the source's, also one it never uses
+#            (MIX_LAYOUT=4 once dropped it; tried with 0 and 4, whatever MIX_LAYOUT is).
 # In parts 1, 2 and 4 a residual that costs more interactions than the direct compile is a
 # FAIL too. A case in REFUSE must instead be refused by mix with the given message.
 # Outputs go to out/ (or $O). Needs IVM (default: ivm on PATH) and python3. MIX names the
@@ -128,5 +130,17 @@ for p in progs/*.fs; do
     d=$(run $O/p-$n.fs.iv "$i\n" d); r=$(run $O/p-$n-resid.fs.iv "$i\n" r)
     check "$n<$i" "$(nof "$d")" direct "$d" residual "$r"
   done < $ins
+done
+
+echo "== 5. an entry with an unused input: direct | mix(program)"
+echo ': E ( a b -- ) DROP 48 + EMIT ;' > $O/entry.fs
+{ cat $O/entry.fs; echo ': MAIN ( -- ) 3 4 E 10 EMIT ;'; } > $O/entry-direct.fs
+compile $O/entry-direct.fs && d=$(run $O/entry-direct.fs.iv '' d) || d="compile error"
+for l in 0 4; do
+  if (MIX_LAYOUT=$l; export MIX_LAYOUT; mixrun $O/entry.fs "" E 2 $O/entry-l$l.fs); then
+    echo ': MAIN ( -- ) 3 4 E-0 10 EMIT ;' >> $O/entry-l$l.fs
+    compile $O/entry-l$l.fs && r=$(run $O/entry-l$l.fs.iv '' r) || r="compile error"
+  else r="refused: $(tail -1 $O/entry-l$l.fs.err)"; fi
+  check entry-l$l "3/" direct "$d" residual "$r"
 done
 exit $fail
