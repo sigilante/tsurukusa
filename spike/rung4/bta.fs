@@ -2,7 +2,9 @@
 \ row, no pairs kept apart, no CALLER>WORD. It reads the memo points, then ; and the program, and
 \ writes the annotations that bta.py PROGRAM POINTS --enc writes, byte for byte:
 \   (echo "READ EVAL CONCAT ;"; cat toyra.fs) | ivm run bta.iv > ann.txt
-\ A program it refuses gives only lines that start with // error.
+\ A program it refuses gives only lines that start with // error: from tsk.fs's check (underflow, arms of
+\ different depths, an unknown word) or from the analysis (.ERR). ROW= and the like are taken for names of memo points,
+\ and refused as not defined.
 \
 \ ================ The parser and the effect check: tsk.fs's, word for word ================
 
@@ -327,7 +329,7 @@ DEFER DFS ( X -- codes f )
 : SUM ( l -- n ) NIL? IF DROP 0 ELSE UNCONS SUM + THEN ;
 
 \ ---- Signatures: n binding times as one number, base 12, the top one in the highest digit ----
-\ (Base 12 leaves room for the row and for pairs of depth 1. At most 8 of them fit.)
+\ (Two values are used so far; base 12 is for the row and pairs of depth 1, to come. At most 8 fit.)
 : PACK ( st acc n -- st sig ) DUP 0= IF DROP ELSE 1 - -ROT 12 * SWAP UNCONS -ROT + ROT PACK THEN ;
 \ Push them on st.
 : UNPACK ( st sig n -- st )
@@ -499,8 +501,8 @@ DEFER RES ( X items -- X items )
 : .TOKS ( l -- ) NIL? IF DROP ELSE UNCONS SWAP UNPAIR SWAP IF EMIT ELSE . THEN SP .TOKS THEN ;
 : .ERR ( e -- )
   ." // error: " DUP 1 = IF DROP ." a word or an arm never returns"
-  ELSE 2 = IF ." a shuffle takes more than 6 steps"
-  ELSE ." a word is not defined, or has more than 8 inputs or outputs" THEN THEN NL ;
+  ELSE 2 = IF ." a shuffle needs PAIR, or more than 6 steps"
+  ELSE ." a word has a DEFER but no definition, or more than 8 inputs or outputs" THEN THEN NL ;
 : .G ( G -- ) 7 Z@ DUP IF .ERR DROP ELSE DROP 0 Z> REV .TOKS DROP 59 EMIT NL THEN ;
 : ANALYZE ( defs ms main -- )
   ROT BODIES ROT OVER EFFS SWAP PAIR SWAP RESB NIP SWAP 2 * 1 + 0 PAIR G0 ROUNDS ANNOTATE .G ;

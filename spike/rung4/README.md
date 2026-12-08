@@ -16,7 +16,7 @@ keep apart.
 - the abstract stack has no binding-time tags, since each item says what the binding times are.
 
 Then everything from the annotations is static, the state is dynamic as a whole, and it is one stack slot.
-`two/bta.py`, unchanged, annotates `mix.fs` with that division, and the offline specializers apply it to itself.
+`two/bta.py` annotates `mix.fs` with that division, as it stood, and the offline specializers apply it to itself.
 `mix.py` is no longer needed as the outer (`bta.py` still uses its parser), nor is its division or its stack
 layout (`MIX_DIV`, `MIX_LAYOUT`).
 
@@ -43,7 +43,7 @@ itself and compilers that lost a value (found in review). Comparing outputs is w
 
 ## Results (2026-12-08)
 
-`./check.sh all` reruns these in about 6 minutes, against rung 3's outputs, which take about 85 minutes to make
+`./check.sh all` reruns these in about 7 minutes, against rung 3's outputs, which take about 85 minutes to make
 (the script's header says how). Interactions are `ivm run`'s totals.
 
 | | size | made by `cog1` in | checked |
@@ -65,17 +65,18 @@ The compiler of `tsk.fs`'s interpreter beside rung 3's, which `mix.py` made in 7
 
 `bta.fs` is `bta.py` in L0, for static and dynamic values only: no row, no pairs kept apart (`ROW=`, `PAIRS=`), no
 `CALLER>WORD`. `mix.fs` needs none of these. `bta.fs` writes `bta.py`'s annotations of `mix.fs`, byte for byte, in 167M interactions (2.4 s), and
-from them `cog1` writes itself. So, given `cog1`'s net, the step from `mix.fs`'s source to `cog1` has no Python in it (`check.sh bta`).
-The first `cog1` was still started by Python (the chain above).
+from them `cog1` writes itself. So, given the nets of `bta.fs` and `cog1`, the step from `mix.fs`'s source to `cog1` has no Python in it.
+Python still makes the first `cog1` (the chain above), and `check.sh bta`, which needs `check.sh cogen`'s output, compares with `bta.py`.
 
 - The parser and the effect check are `tsk.fs`'s.
 - The table has an entry for each (word, signature). A signature is one number, so an entry is cheap to copy. Every variant is walked in turn until nothing changes.
 - The shuffles are found depth first with a growing bound, which needs no set of states seen and finds the same code as `bta.py`'s
-  breadth-first search. It stops at 6 steps and does not use PAIR, so it refuses to lift a static value from under three dynamic ones, as its own source, without memo points, needs.
+  breadth-first search. It stops at 6 steps and does not use PAIR, so it refuses some programs `bta.py` takes: `refused/limit-lift.fs`, where an IF's arm
+  must make dynamic a static value that lies under three dynamic ones, and its own source, if no memo points are given.
 - Variants are numbered as they are met, now in `bta.py` too. (They were sorted by name.) That changed `cog1`'s size from 552,318 to 552,336 bytes.
 
-On 739 random programs of the earlier review, with any `PAIRS` dropped, 623 gave the same annotations; 113 underflow the stack, and `bta.fs` refuses them as
-`tsk` does, where `bta.py` took them; 3 needed such a lift. Writing it also showed that `bta.py` dropped an IF's arm that never returns, without a word, and so changed what the program did. `bta.py` now refuses both.
+On 739 random programs of the earlier review (not in the repository), with any `PAIRS` dropped, 623 gave the same annotations; 113 underflow the stack, and `bta.fs` refuses them as
+`tsk` does, where `bta.py` took them; 3 needed such a lift. Writing it also showed that `bta.py` dropped an IF's arm that never returns, without a word, and so changed what the program did. `bta.py` now refuses such arms, and stack underflow.
 
 ## What the tests can see
 

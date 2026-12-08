@@ -14,12 +14,12 @@
 #                       tsk.fs is that of rung 3's generated compiler, and its tsk writes tsk's net
 #   ./check.sh bta      bta.fs, the analysis in L0, writes bta.py's annotations, byte for byte: of mix.fs, rung 3's
 #                       toyra-nc.fs and toyra.fs, and the cases without PAIRS; it refuses the programs of
-#                       refused/, as bta.py does; and cog1, given bta.fs's annotations of mix.fs, writes cog1
+#                       refused/, as bta.py does (but for limit-*, which bta.py takes); and cog1, given bta.fs's annotations of mix.fs, writes cog1
 #   ./check.sh all      first, cogen, toy, small, bta, tsk (all but first need cogen's output, for this mix.fs)
 # "mix.fs" as an argument is its annotations, from bta.py with the memo points SPEC below.
 # "The same definitions": cmpdefs.py. Needs IVM (the ivm binary, built from Vine; see the top README),
 # gtimeout (GNU timeout) and memcap (a local wrapper that caps a job's memory; MEMCAP= for none). A run is
-# stopped after RUNCAP seconds (900). All of it takes about 6 minutes, 0.7 GB.
+# stopped after RUNCAP seconds (900). All of it takes about 7 minutes, 0.7 GB.
 # What it compares with is rung 3's output, which is not in the repository. In ../rung3/two: check4.sh row
 # (4 minutes; for first and toy); check6.sh py, second, comp, self, selfc (80 minutes, 72 of them second; for tsk).
 set -u
@@ -119,10 +119,11 @@ bta() {
   same ../rung3/toyra-nc.fs READ $O/bta-out.txt; same ../rung3/toyra.fs READ,EVAL,CONCAT $O/bta-out.txt
   for f in cases/*.fs; do m=$(sed -n 's/^\\ spec: //p' $f); case $m in *PAIRS*) ;; *) same $f "$m" $O/bta-out.txt;; esac; done
   for f in refused/*.fs; do
-    python3 $R/bta.py $f "" --enc > $O/bta-py.txt 2> /dev/null && die "bta: bta.py takes $f"
+    python3 $R/bta.py $f "" --enc > $O/bta-py.txt 2> $O/bta-py.err; r=$?
+    case $f in */limit-*) [ $r = 0 ];; *) grep -q '^bta: ' $O/bta-py.err;; esac || die "bta: bta.py on $f: exit $r"
     ann $f "" $O/bta-out.txt; [ "$(head -1 $O/bta-out.txt)" = "$(sed -n '1s/^\\ //p' $f)" ] && ! grep -qv '^// error' $O/bta-out.txt || die "bta: $f: $(head -1 $O/bta-out.txt)"; e=$((e + 1))
   done
-  [ "$n $e" = "13 4" ] || die "bta: $n programs and $e refused, not 13 and 4"
+  [ "$n $e" = "13 5" ] || die "bta: $n programs and $e refused, not 13 and 5"
   run $O/cog1.iv $O/bta-mix.txt $O/cog3.fs; cmp $O/cog1.fs $O/cog3.fs || die "bta: cog1 from bta.fs's annotations"
   echo "ok   bta: $n programs' annotations are bta.py's, mix.fs's in $i interactions; $e refused; cog1 reproduces itself from them"
 }

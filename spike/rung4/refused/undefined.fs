@@ -1,3 +1,3 @@
-\ // error: a word is not defined, or has more than 8 inputs or outputs
+\ // error: a word has a DEFER but no definition, or more than 8 inputs or outputs
 DEFER W ( -- )
 : MAIN ( -- ) W ;

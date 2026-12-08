@@ -53,7 +53,7 @@ must be built.
 
 Refusals (exit with "bta: ..."): a SPEC that names an undefined word; IF arms that leave different depths, or of which only one has
 the row; a word that leaves more or fewer items than its effect declares; a word that never
-returns, or a call of one; a stack underflow; misuse of the row; more than 4 slots held over the row (a growing h); an unknown
+returns, or a call of one; a call of a word with no definition; a stack underflow; misuse of the row; more than 4 slots held over the row (a growing h); an unknown
 primitive or item; a shuffle the search does not find.
 """
 import os
