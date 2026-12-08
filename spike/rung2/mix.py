@@ -947,7 +947,7 @@ class Mix:
                 self.changed = True
         g = self.find_memo(key)
         if g is not None:
-            self.wanted.add(g)
+            self.wanted[g] = None
             if g not in self.shapes:
                 raise Bottom()
             del st.ast[len(st.ast) - w.ins:]
@@ -1101,7 +1101,8 @@ class Mix:
             self.changed = False
             self.saw_bottom = False
             self.defs = {}
-            self.wanted = {root}
+            self.wanted = {root: None}      # a dict for its order: names are numbered in it, and
+                                            # a set's order would change with the hash seed
             try:
                 done = set()
                 while True:

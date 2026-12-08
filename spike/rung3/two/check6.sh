@@ -7,6 +7,8 @@
 #   ./check6.sh second   mix.py(tl.fs, MAIN, 0, annotated tski.fs): makes out/tsk/comp.fs (CAP, 7200 s)
 #   ./check6.sh self     tsk.fs itself as the program: the residual, a tsk, writes the net tsk writes
 #                        for tsk.fs (a minute)
+#   ./check6.sh selfc    the generated compiler on tsk.fs: its output is tlmix.py's, and is a tsk that
+#                        writes tsk's net for tsk.fs (run comp, self first; 2 minutes, 1.6 GB)
 #   ./check6.sh comp     the compiler: its output is tlmix.py's for every program (words renamed;
 #                        so it runs as py found), and its work beside tsk's (run py, second first)
 # The programs: rung 2's cases (reading n), its review programs (progs/), and tests/*.fs; the
@@ -110,5 +112,14 @@ self)
   "$IVM" run $T < ../../../tsk.fs > $O/self-b.iv 2> $O/b.st
   cmp $O/self-a.iv $O/self-b.iv || exit 1
   echo "self: the residual of tsk.fs writes tsk's net for tsk.fs; interactions $(tot $O/a.st), tsk $(tot $O/b.st)";;
-*) echo "usage: check6.sh py|l0|second|comp|self"; exit 2;;
+selfc)
+  [ -s $O/compiler.iv ] && [ -s $O/self.fs ] || { echo "run comp and self first"; exit 2; }
+  gtimeout ${RUNCAP:-900} ${MEMCAP-memcap} sh -c '"$0" run "$1" < "$2"' "$IVM" $O/compiler.iv $O/self.txt > $O/selfc.fs 2> $O/selfc.st || { tail -1 $O/selfc.st; exit 1; }
+  [ -s $O/selfc.fs ] && [ "$(norm $O/self.fs)" = "$(sort $O/selfc.fs)" ] || { echo "selfc: the compiler differs from tlmix.py on tsk.fs"; exit 1; }
+  "$IVM" run --no-stats $T < $O/selfc.fs > $O/selfc.iv
+  "$IVM" run $O/selfc.iv < ../../../tsk.fs > $O/selfc-a.iv 2> $O/a.st
+  "$IVM" run $T < ../../../tsk.fs > $O/self-b.iv 2> $O/b.st
+  cmp $O/selfc-a.iv $O/self-b.iv || exit 1
+  echo "selfc: the compiler on tsk.fs writes what tlmix.py writes, in $(tot $O/selfc.st) interactions; that tsk writes tsk's net for tsk.fs in $(tot $O/a.st), tsk $(tot $O/b.st)";;
+*) echo "usage: check6.sh py|l0|second|comp|self|selfc"; exit 2;;
 esac
