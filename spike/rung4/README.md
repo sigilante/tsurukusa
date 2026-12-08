@@ -38,7 +38,8 @@ In LADDER.md's notation `cog0` is `cog_011`, with `tlmix.py` as `s_0`, and `cog1
 
 The fixpoint holds by construction when the specializer is right (Glück, PEPM 2009), so it is a test, not a
 discovery. It can fail: with one token of `cog1` changed, the output differs (`check.sh cogen` tries this). It does not by itself show
-that `cogen`'s compilers are right; the last two rows below do, on the programs tried.
+that `cogen`'s compilers are right: a `mix.fs` that moved a pair's entry where it should copy it gave a `cogen` that reproduced
+itself and compilers that lost a value (found in review). Comparing outputs is what shows it, on the programs tried: the table and the next section.
 
 ## Results (2026-12-08)
 
@@ -60,12 +61,34 @@ The compiler of `tsk.fs`'s interpreter beside rung 3's, which `mix.py` made in 7
 | 63 programs | 94.5M, 5.5 times `tsk` | 125.2M, 7.3 times `tsk` |
 | `tsk.fs` | 2.71G, 22 times `tsk` | 2.91G, 24 times `tsk` |
 
+## What the tests can see
+
+The toy, the 63 programs and `tsk.fs` all passed with that wrong `mix.fs`. So `check.sh small` runs 16 small
+subjects (`cases/`) by four routes: `mix.fs`, `tl.fs`, the compiler `cog1` makes, and, but for the 4 that must be
+refused, `tlmix.py`. It also runs 7 of the residuals beside their subjects. `mutate.py` measures what they see: it forces each IF of
+`mix.fs` to each side, 208 mutants. The cases see 199, and the toy one more (a row's width). Nothing sees the other 8.
+By reading, they cannot change an output: three only cost more (an entry copied that could be moved, twice; memo keys
+compared without their hashes), one weakens the hash, one runs an empty plan, and three are cases that do not arise (lists of static values of different
+lengths, two variants with one hash and the same values, a memo variant that is not in the program). Other kinds of mistake were not tried this way.
+
+The review also compared `mix.fs` with `tl.fs` on about 900 random programs, and generated compilers with `mix.fs` on
+some of them and on three small interpreters. All agreed, but for ill-typed programs (below).
+
 ## Limits
+
+- A subject that goes wrong on static data is not always refused with `// error n`. A static `/MOD` by zero stops
+  the run part way through the output, as in `tl.fs`. An IF on a static pair fails in `tl.fs` and the compilers, and in `mix.fs` runs
+  out of memory. A subject that reads static input for ever, past its end, is not stopped.
 
 - The annotations come from `bta.py`, in Python, and so do the shuffles in them. The analysis is not
   in L0, and neither is the outer of step 1; `cog1` and all it makes are written by L0 programs.
 - Run directly, `mix.fs` takes 5.8 times `tl.fs`'s interactions on the toy. The likely cause is that it copies the
-  program at each item; a generated compiler has the program static.
+  program at each item; a generated compiler has the program static. The ratio is the toy's: on a pattern matcher
+  with a long pattern `mix.fs` is the faster (1.8 s against 61 s at 400 characters), as `tl.fs`'s time there grows faster than the pattern.
+- `mix.fs` run directly on itself and the toy's annotations, the third projection's work without a `cogen`, runs out of memory.
+  `tl.fs` in its place gives the toy's compiler, byte for byte `cog1`'s, in 66.9G interactions and 25 minutes; `cog1` takes 87.5M, 1.3 s. So the speed ratio
+  LADDER.md asks for is about 760 on the toy. For `cog1` itself it is not measured: `tl.fs` on `mix.fs` twice was stopped
+  after more than an hour, with 7 hours or more expected from the toy's ratio.
 - `cogen` takes what `bta.py` takes: the memo points are given by hand, and a subject marks its static input
   (`SKEY`) and its object stack (a row).
 - The compilers write L0, not nets; `tsk` compiles what they write.
