@@ -6,13 +6,20 @@
 \ annotated program P is passed beside Z, not in it, and the abstract stack has no tags: the
 \ binding time of every entry is known from the item at hand. So for bta.py P and all that is
 \ taken from it are static, Z is dynamic as a whole, and Z is one residual stack slot.
+\ What follows from that:
+\ - EMIT and the memo keys take binding times from the annotations, where tl.fs read the tags. At the end
+\   of a dynamic IF only the arms' values are compared: bta.py gives both arms the same binding times.
+\ - The annotations are read with SKEY, the word bta.py takes for static input; the subject's own
+\   static input (item 3) is read with KEY, since to a generated compiler it is dynamic.
+\ - The arms of a dynamic IF add their code to Z's in place; tl.fs collected each and appended it.
+\ - A field or an entry is taken out or copied alone (Z>, Z@, TAKE, GET), never the whole record or list.
 \
 \ Values: a static value is ( 0 . n ) a number or ( 1 . ( a . b ) ) a pair; the place of a dynamic
 \ entry of the abstract stack is held by ( 0 . 0 ). Tokens, plans and items are tl.fs's.
 \
 \ Z is ( values . ( code . ( rid . ( err . ( depth . ( memo . ( pending . ( words . 0 ) ) ) ) ) ) ) ):
 \   0 the abstract stack's values, top first     1 the residual code, last token first
-\   2 the next rid     3 the error (tl.fs's numbers)     4 nonzero where SKEY is an error
+\   2 the next rid     3 the error (tl.fs's numbers)     4 the depth of dynamic IFs, plus 1 in a residual word: SKEY is an error unless 0
 \   5 the memo table   6 the pending words   7 the residual words (5 to 7 as in tl.fs)
 
 \ ---- Basics ----
@@ -113,17 +120,19 @@
 : I-OP ( Z x -- Z ) UNPAIR UNPAIR SWAP IF D-OP ELSE DROP S-OP THEN ;
 : I-EMITN ( Z x -- Z )
   UNPAIR -ROT UNPAIR -ROT PLAN ROT UNPAIR -ROT ADROPN ROT CODES SWAP DPUSHN ;
-\ Push the entries js of l, in order. js is static, so an entry is copied only if js names it
-\ again later, and then it alone: the frame may hold the whole interpreted program.
+\ GET copies entry j of l; PICK1 copies it only if js, the picks still to come, names it again, and
+\ else takes it. (js is static. The frame may hold the whole interpreted program.)
 : GET ( l j -- l v )
   DUP 0= IF DROP UNCONS SWAP DUP ROT CONS SWAP ELSE 1 - SWAP UNCONS ROT GET -ROT CONS SWAP THEN ;
 : HAS ( js j -- f )
   SWAP NIL? IF DROP DROP 0 ELSE UNCONS -ROT OVER = IF DROP DROP 1 ELSE HAS THEN THEN ;
 : PICK1 ( l j js -- l v ) OVER HAS IF GET ELSE TAKE THEN ;
+\ Push the entries js of l, in order.
 : PICKS ( Z l js -- Z )
   NIL? IF DROP DROP
   ELSE UNCONS DUP -ROT PAIR ROT SWAP UNPAIR PICK1
     PAIR ROT SWAP UNPAIR SWAP -ROT APUSH ROT ROT SWAP PICKS THEN ;
+\ ( ( k . js ) . codes ): the top k entries become those js places from the top, deepest first.
 : I-PERM ( Z x -- Z ) UNPAIR -ROT UNPAIR -ROT APOPN ROT PICKS SWAP CODES ;
 
 \ ---- Input and output ----

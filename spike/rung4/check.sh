@@ -2,14 +2,18 @@
 # Rung 4 (README.md): mix.fs, the compiler generators made from it, and the fixpoint.
 #   ./check.sh first    mix.fs's first projections are tl.fs's, byte for byte (the row toy, 11 programs)
 #   ./check.sh cogen    cog0 = tlmix.py(mix.fs, mix.fs); cog1 = cog0(mix.fs), the same definitions;
-#                       the test: cog1(mix.fs) is cog1, byte for byte
+#                       the test: cog1(mix.fs) is cog1, byte for byte; and that the test can fail: cog1
+#                       with one token changed does not reproduce itself
 #   ./check.sh toy      cog1(toy) is tlmix.py(mix.fs, toy); that compiler's output is tl.fs's on the 11
 #   ./check.sh tsk      cog1(tsk.fs's interpreter); that compiler's output on rung 3's 63 programs and on
 #                       tsk.fs is that of rung 3's generated compiler, and its tsk writes tsk's net
 #   ./check.sh all      these, in this order (toy and tsk need cogen's output)
 # "mix.fs" as an argument is its annotations, from bta.py with the memo points SPEC below.
-# "The same definitions": cmpdefs.py. Needs IVM (the ivm binary), gtimeout, memcap (MEMCAP= for none),
-# and rung 3's outputs: ../rung3/two/check4.sh row; check6.sh py, second, comp, self, selfc.
+# "The same definitions": cmpdefs.py. Needs IVM (the ivm binary, built from Vine; see the top README),
+# gtimeout (GNU timeout) and memcap (a local wrapper that caps a job's memory; MEMCAP= for none). A run is
+# stopped after RUNCAP seconds (900). All of it takes about 6 minutes, 0.7 GB.
+# What it compares with is rung 3's output, which is not in the repository. In ../rung3/two: check4.sh row
+# (4 minutes; for first and toy); check6.sh py, second, comp, self, selfc (80 minutes, 72 of them second; for tsk).
 set -u
 cd "$(dirname "$0")"
 IVM=${IVM:-ivm}
@@ -25,9 +29,11 @@ run() { # net input output: the interactions go to output.st
   [ -s "$3" ] && ! grep -q '^// error' "$3" || die "$1 on $2: $(head -1 "$3")"; }
 py() { gtimeout 600 ${MEMCAP-memcap} python3 $R/tlmix.py mix.fs $SPEC $1 > $2 2> $2.err || die "tlmix.py: $(tail -1 $2.err)"; }
 toys() { for f in $R/out/s7/l-*.fs; do c=$(basename $f .fs); echo ${c#l-}; done; }
+need() { for f in "$@"; do [ -s $f ] || { echo "missing $f: run rung 3's checks first (see the top of this script)"; exit 2; }; done; }
 python3 $R/bta.py mix.fs $SPEC --enc > $O/ann-mix.txt || exit 2
 
 first() {
+  need $R/out/s7/ann.txt $R/out/s7/l-fib.fs
   tsk_mix; n=0 a=0 b=0
   for c in $(toys); do
     cat $R/out/s7/ann.txt $R/out/s7/$c.txt > $O/in.txt; run $O/mix.iv $O/in.txt $O/f-$c.fs
@@ -44,9 +50,16 @@ cogen() {
   python3 cmpdefs.py $O/cog0.fs $O/cog1.fs || die "cogen: cog0 and cog1 differ"
   run $O/cog1.iv $O/ann-mix.txt $O/cog2.fs
   cmp $O/cog1.fs $O/cog2.fs || die "cogen: not a fixpoint"
+  sed '/ 17 PAIR/{s/ 17 PAIR/ 18 PAIR/;:a
+n;ba
+}' $O/cog1.fs > $O/bad.fs; cmp -s $O/cog1.fs $O/bad.fs && die "cogen: no token changed"
+  tsk $O/bad; gtimeout 300 "$IVM" run --no-stats $O/bad.iv < $O/ann-mix.txt > $O/bad2.fs 2> /dev/null
+  cmp -s $O/bad.fs $O/bad2.fs && die "cogen: a changed cog1 reproduces itself too"
   echo "ok   cogen: cog1(mix.fs) is cog1, $(wc -c < $O/cog1.fs) bytes, $(tot $O/cog2.fs.st) interactions"
 }
 toy() {
+  need $R/out/s7/ann.txt $R/out/s7/l-fib.fs
+  [ -s $O/cog1.iv ] || die "toy: run cogen first"
   py $R/out/s7/ann.txt $O/toyc0.fs
   run $O/cog1.iv $R/out/s7/ann.txt $O/toyc.fs; tsk $O/toyc
   python3 cmpdefs.py $O/toyc0.fs $O/toyc.fs || die "toy: cog1(toy) is not tlmix.py(mix.fs, toy)"
@@ -59,6 +72,8 @@ toy() {
   echo "ok   toy: cog1 took $(tot $O/toyc.fs.st) interactions; compiler $(wc -c < $O/toyc.fs) bytes; its $n outputs are tl.fs's, in $a"
 }
 tski() {
+  need $R/out/tsk/ann.txt $R/out/tsk/self.txt $R/out/tsk/selfc.fs $R/out/tsk/c-c-fib.fs
+  [ -s $O/cog1.iv ] || die "tsk: run cogen first"
   run $O/cog1.iv $R/out/tsk/ann.txt $O/tskc.fs; tsk $O/tskc
   n=0 a=0 b=0
   for f in $R/out/tsk/src/*.txt; do

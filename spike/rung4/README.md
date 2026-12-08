@@ -1,6 +1,6 @@
 # Rung 4: the third projection, and the fixpoint
 
-A specializer in L0, applied to itself, gives a compiler generator in L0 (`cogen`). Given an annotated
+A specializer written in L0, applied to itself, gives a compiler generator in L0 (`cogen`). Given an annotated
 interpreter, `cogen` writes a compiler; given the specializer it was made from, it writes itself, byte for byte.
 
 ## How it got this short
@@ -28,24 +28,29 @@ whole interpreted program: that alone took the compiler below from 25.2G to 2.9G
 
 Here "`mix.fs`" as an argument is its annotations, from `bta.py`.
 
-1. `cog0 = tlmix.py(mix.fs, mix.fs)`: rung 3's Python prototype of `tl.fs` as the outer. 2 s.
+1. `cog0 = tlmix.py(mix.fs, mix.fs)`: the outer is rung 3's Python version of `tl.fs`. It takes seconds.
 2. `cog1 = cog0(mix.fs)`, run on the IVM: the same definitions as `cog0`, with the names `mix.fs` gives.
 3. The test: `cog1(mix.fs)` equals `cog1`, byte for byte. It does.
 
+In LADDER.md's notation `cog0` is `cog_011`, with `tlmix.py` as `s_0`, and `cog1` is `cog_111`, which is also what
+`mix.fs(mix.fs, mix.fs)` gives, if `tlmix.py` and `mix.fs` do the same on this input. That they do is supported by `cog0` and
+`cog1` having the same definitions. (In general they differ in one refusal: `SKEY` under a dynamic IF; see `tl.fs`.)
+
 The fixpoint holds by construction when the specializer is right (Glück, PEPM 2009), so it is a test, not a
-discovery. It can fail: with one token of `cog1` changed, the output differs. It does not by itself show
+discovery. It can fail: with one token of `cog1` changed, the output differs (`check.sh cogen` tries this). It does not by itself show
 that `cogen`'s compilers are right; the last two rows below do, on the programs tried.
 
 ## Results (2026-12-08)
 
-`./check.sh all` reruns these. Interactions are `ivm run`'s totals.
+`./check.sh all` reruns these in about 6 minutes, against rung 3's outputs, which take about 85 minutes to make
+(the script's header says how). Interactions are `ivm run`'s totals.
 
 | | size | made by `cog1` in | checked |
 |---|---|---|---|
 | `mix.fs` itself | | | its residuals are `tl.fs`'s, byte for byte: 11 programs on the row toy |
 | `cog1` | 552,318 bytes | 1.61G | reproduces itself |
 | the row toy's compiler | 116,018 bytes | 87.5M | its output is `tl.fs`'s on the 11 programs |
-| `tsk.fs`'s interpreter's compiler | 460,327 bytes | 1.45G, 54 s | its output is that of rung 3's compiler on the 63 programs and on `tsk.fs`; the `tsk` it makes from `tsk.fs` writes `boot/tsk.iv` |
+| `tsk.fs`'s interpreter's compiler | 460,327 bytes | 1.45G, 40 s | its output is that of rung 3's compiler on the 63 programs and on `tsk.fs`; the `tsk` it makes from `tsk.fs` writes `boot/tsk.iv` |
 
 The compiler of `tsk.fs`'s interpreter beside rung 3's, which `mix.py` made in 72 minutes (`MIX_LAYOUT=4`):
 
@@ -57,8 +62,8 @@ The compiler of `tsk.fs`'s interpreter beside rung 3's, which `mix.py` made in 7
 
 ## Limits
 
-- The annotations come from `bta.py`, in Python, and so do the shuffles in them. The self-application is in L0;
-  the analysis is not.
+- The annotations come from `bta.py`, in Python, and so do the shuffles in them. The analysis is not
+  in L0, and neither is the outer of step 1; `cog1` and all it makes are written by L0 programs.
 - Run directly, `mix.fs` takes 5.8 times `tl.fs`'s interactions on the toy. The likely cause is that it copies the
   program at each item; a generated compiler has the program static.
 - `cogen` takes what `bta.py` takes: the memo points are given by hand, and a subject marks its static input
