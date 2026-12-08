@@ -13,7 +13,7 @@
 #   ./check.sh tsk      cog1(tsk.fs's interpreter); that compiler's output on rung 3's 63 programs and on
 #                       tsk.fs is that of rung 3's generated compiler, and its tsk writes tsk's net
 #   ./check.sh bta      bta.fs, the analysis in L0, writes bta.py's annotations, byte for byte: of mix.fs, rung 3's
-#                       toyra-nc.fs and toyra.fs, and the cases without PAIRS; it refuses the programs of
+#                       toyra-nc.fs and toyra.fs, and the cases without PAIRS=2; it refuses the programs of
 #                       refused/, as bta.py does (but for limit-*, which bta.py takes); and cog1, given bta.fs's annotations of mix.fs, writes cog1
 #   ./check.sh all      first, cogen, toy, small, bta, tsk (all but first need cogen's output, for this mix.fs)
 # "mix.fs" as an argument is its annotations, from bta.py with the memo points SPEC below.
@@ -105,7 +105,7 @@ small() {
       [ -s $s.d ] && cmp $s.r $s.d || die "small: $c: the residual does not do what the subject does"; d=$((d + 1))
     fi
   done
-  [ "$n $e $d" = "17 4 8" ] || die "small: $n cases, $e errors, $d run; not 17, 4, 8"
+  [ "$n $e $d" = "20 4 11" ] || die "small: $n cases, $e errors, $d run; not 20, 4, 11"
   echo "ok   small: $n cases, $e of them errors, as tl.fs's and the compilers'; $((n - e)) as tlmix.py's; $d residuals run"
 }
 ann() { # program memo-points output: by bta.fs
@@ -117,14 +117,14 @@ bta() {
     ann $1 "$2" $3; cmp $3 $O/bta-py.txt || die "bta: $1"; n=$((n + 1)); }
   same mix.fs $SPEC $O/bta-mix.txt; i=$(tot $O/bta-mix.txt.st)
   same ../rung3/toyra-nc.fs READ $O/bta-out.txt; same ../rung3/toyra.fs READ,EVAL,CONCAT $O/bta-out.txt
-  for f in cases/*.fs; do m=$(sed -n 's/^\\ spec: //p' $f); case $m in *PAIRS*) ;; *) same $f "$m" $O/bta-out.txt;; esac; done
+  for f in cases/*.fs; do m=$(sed -n 's/^\\ spec: //p' $f); case $m in *PAIRS=2*) ;; *) same $f "$m" $O/bta-out.txt;; esac; done
   for f in refused/*.fs; do
     m=$(sed -n 's/^\\ spec: //p' $f)
     python3 $R/bta.py $f "$m" --enc > $O/bta-py.txt 2> $O/bta-py.err; r=$?
     case $f in */limit-*) [ $r = 0 ];; *) [ $r != 0 ] && ! grep -q Traceback $O/bta-py.err;; esac || die "bta: bta.py on $f: exit $r"
     ann $f "$m" $O/bta-out.txt; [ "$(head -1 $O/bta-out.txt)" = "$(sed -n '1s/^\\ //p' $f)" ] && ! grep -qv '^// error' $O/bta-out.txt || die "bta: $f: $(head -1 $O/bta-out.txt)"; e=$((e + 1))
   done
-  [ "$n $e" = "14 14" ] || die "bta: $n programs and $e refused, not 14 and 14"
+  [ "$n $e" = "21 15" ] || die "bta: $n programs and $e refused, not 21 and 15"
   run $O/cog1.iv $O/bta-mix.txt $O/cog3.fs; cmp $O/cog1.fs $O/cog3.fs || die "bta: cog1 from bta.fs's annotations"
   echo "ok   bta: $n programs' annotations are bta.py's, mix.fs's in $i interactions; $e refused; cog1 reproduces itself from them"
 }

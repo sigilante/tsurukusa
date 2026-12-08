@@ -474,7 +474,14 @@ class BTA:
         res = st
         if memo:
             res = ['R' if b == 'R' else 'D' for b in st]
-        return res, out, self.settle(st, res, out) if memo else None
+        if memo:
+            return res, out, self.settle(st, res, out)
+        if self.final and tuple(st) != self.out[key]:
+            # S in an early round and a pair in a later one join to D, but the body leaves the pair
+            pl = self.settle(st, self.out[key], out)
+            if pl:
+                out.append(('emitn', pl, 0, (), 0))
+        return res, out, None
 
     def run(self):
         self.out[(self.entry, (), True, 0)] = None
