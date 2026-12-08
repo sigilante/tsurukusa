@@ -10,10 +10,10 @@
 #                       (the same definitions); so is that of the compiler cog1 makes; and the residual
 #                       prints what the subject does. A case's first lines give its memo points, its
 #                       inputs, and the error all must print, if any
-#   ./check.sh tsk      cog1(tsk.fs's interpreter); that compiler's output on rung 3's 63 programs and on
+#   ./check.sh tsk      cog1(tsk.fs's interpreter), from bta.fs's annotations (so for toy); that compiler's output on rung 3's 63 programs and on
 #                       tsk.fs is that of rung 3's generated compiler, and its tsk writes tsk's net
 #   ./check.sh bta      bta.fs, the analysis in L0, writes bta.py's annotations, byte for byte: of mix.fs, rung 3's
-#                       toyra-nc.fs and toyra.fs, and the cases without PAIRS=2; it refuses the programs of
+#                       toyra-nc.fs and toyra.fs, the row toy, tsk.fs's interpreter, bta.fs, and the cases without PAIRS=2; it refuses the programs of
 #                       refused/, as bta.py does (but for limit-*, which bta.py takes); and cog1, given bta.fs's annotations of mix.fs, writes cog1
 #   ./check.sh all      first, cogen, toy, small, bta, tsk (all but first need cogen's output, for this mix.fs)
 # "mix.fs" as an argument is its annotations, from bta.py with the memo points SPEC below.
@@ -70,9 +70,9 @@ n;ba
 }
 toy() {
   need $R/out/s7/ann.txt $R/out/s7/l-fib.fs
-  cog toy
-  py $R/out/s7/ann.txt $O/toyc0.fs
-  run $O/cog1.iv $R/out/s7/ann.txt $O/toyc.fs; tsk $O/toyc
+  cog toy; tsk_bta; ann $R/toys.fs $TOYS $O/bta-toys.txt
+  py $O/bta-toys.txt $O/toyc0.fs
+  run $O/cog1.iv $O/bta-toys.txt $O/toyc.fs; tsk $O/toyc
   python3 cmpdefs.py $O/toyc0.fs $O/toyc.fs || die "toy: cog1(toy) is not tlmix.py(mix.fs, toy)"
   n=0 a=0
   for c in $(toys); do
@@ -105,18 +105,23 @@ small() {
       [ -s $s.d ] && cmp $s.r $s.d || die "small: $c: the residual does not do what the subject does"; d=$((d + 1))
     fi
   done
-  [ "$n $e $d" = "20 4 11" ] || die "small: $n cases, $e errors, $d run; not 20, 4, 11"
+  [ "$n $e $d" = "21 4 12" ] || die "small: $n cases, $e errors, $d run; not 21, 4, 12"
   echo "ok   small: $n cases, $e of them errors, as tl.fs's and the compilers'; $((n - e)) as tlmix.py's; $d residuals run"
 }
+TOYS=READ,CALLEE:2:3,ROW=S0/PUSH/POP/S-END,PAIRS=1 TSKI=CALLEE:3:4,ROW=ONIL/OPUSH/OPOP/OEND,PAIRS=1
+tsk_bta() { command cp -f bta.fs $O/bta.fs; tsk $O/bta; }
 ann() { # program memo-points output: by bta.fs
   { echo "$2 ;" | tr , ' '; cat $1; } > $O/bta-in.txt
   gtimeout 300 "$IVM" run $O/bta.iv < $O/bta-in.txt > $3 2> $3.st || die "bta: $1: $(head -1 $3.st)"; }
 bta() {
-  cog bta; command cp -f bta.fs $O/bta.fs; tsk $O/bta; n=0 e=0
+  cog bta; tsk_bta; n=0 e=0
   same() { python3 $R/bta.py $1 "$2" --enc > $O/bta-py.txt || die "bta: bta.py refuses $1"
     ann $1 "$2" $3; cmp $3 $O/bta-py.txt || die "bta: $1"; n=$((n + 1)); }
   same mix.fs $SPEC $O/bta-mix.txt; i=$(tot $O/bta-mix.txt.st)
   same ../rung3/toyra-nc.fs READ $O/bta-out.txt; same ../rung3/toyra.fs READ,EVAL,CONCAT $O/bta-out.txt
+  same $R/toys.fs $TOYS $O/bta-toys.txt
+  same $R/tski.fs $TSKI $O/bta-tski.txt
+  same bta.fs "" $O/bta-self.txt
   for f in cases/*.fs; do m=$(sed -n 's/^\\ spec: //p' $f); case $m in *PAIRS=2*) ;; *) same $f "$m" $O/bta-out.txt;; esac; done
   for f in refused/*.fs; do
     m=$(sed -n 's/^\\ spec: //p' $f)
@@ -124,14 +129,14 @@ bta() {
     case $f in */limit-*) [ $r = 0 ];; *) [ $r != 0 ] && ! grep -q Traceback $O/bta-py.err;; esac || die "bta: bta.py on $f: exit $r"
     ann $f "$m" $O/bta-out.txt; [ "$(head -1 $O/bta-out.txt)" = "$(sed -n '1s/^\\ //p' $f)" ] && ! grep -qv '^// error' $O/bta-out.txt || die "bta: $f: $(head -1 $O/bta-out.txt)"; e=$((e + 1))
   done
-  [ "$n $e" = "21 15" ] || die "bta: $n programs and $e refused, not 21 and 15"
+  [ "$n $e" = "25 32" ] || die "bta: $n programs and $e refused, not 25 and 32"
   run $O/cog1.iv $O/bta-mix.txt $O/cog3.fs; cmp $O/cog1.fs $O/cog3.fs || die "bta: cog1 from bta.fs's annotations"
-  echo "ok   bta: $n programs' annotations are bta.py's, mix.fs's in $i interactions; $e refused; cog1 reproduces itself from them"
+  echo "ok   bta: $n programs' annotations are bta.py's, interactions: mix.fs $i, the row toy $(tot $O/bta-toys.txt.st), tsk.fs's interpreter $(tot $O/bta-tski.txt.st), bta.fs $(tot $O/bta-self.txt.st); $e refused; cog1 reproduces itself from them"
 }
 tski() {
-  need $R/out/tsk/ann.txt $R/out/tsk/self.txt $R/out/tsk/selfc.fs $R/out/tsk/c-c-fib.fs
-  cog tsk
-  run $O/cog1.iv $R/out/tsk/ann.txt $O/tskc.fs; tsk $O/tskc
+  need $R/out/tsk/self.txt $R/out/tsk/selfc.fs $R/out/tsk/c-c-fib.fs
+  cog tsk; tsk_bta; ann $R/tski.fs $TSKI $O/bta-tski.txt
+  run $O/cog1.iv $O/bta-tski.txt $O/tskc.fs; tsk $O/tskc
   n=0 a=0 b=0
   for f in $R/out/tsk/src/*.txt; do
     c=$(basename $f .txt); "$IVM" run $O/tskc.iv < $f > $O/k-$c.fs 2> $O/k-$c.st

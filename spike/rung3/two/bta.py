@@ -210,6 +210,9 @@ class BTA:
             refuse(f'there is no {entry} ( -- )')
         if 'SKEY' in words and (words['SKEY'].ins, words['SKEY'].outs) != (0, 1):
             refuse('SKEY is not ( -- c )')
+        effs = [(words[w].ins, words[w].outs) for w in self.row]
+        if self.row and effs != [(0, 1), (2, 1), (1, 2), (1, 0)]:
+            refuse('ROW= is not four words ( -- R ) ( R v -- R ) ( R -- R v ) ( R -- )')
         if entry in self.memo or any(w == entry for _, w in self.pairs):
             refuse(f'{entry} cannot be a memo point')
         self.rowwords = self.reach_row()
@@ -298,6 +301,8 @@ class BTA:
 
     def dynamic(self, ins, p, nout, out):
         """Emit primitive p on the operands ins (already off st)."""
+        if 'R' in flats(ins):
+            refuse(f'the row is used as a value in {self.cur}')
         if any(isp(b) for b in ins):
             pl, code = self.solid(ins)
             out.append(('emitn', pl, len(flats(ins)), code + (p,), nout))

@@ -1,10 +1,10 @@
-\ bta.fs: rung 3's binding-time analysis (two/bta.py) in L0: static and dynamic values, and pairs kept apart
-\ to depth 1 (PAIRS=1). No row and no CALLER>WORD. It reads the memo points, with PAIRS=1 among them if
-\ wanted, then ; and the program, and writes the annotations that bta.py PROGRAM POINTS --enc writes, byte for byte:
-\   (echo "READ EVAL CONCAT ;"; cat toyra.fs) | ivm run bta.iv > ann.txt
+\ bta.fs: rung 3's binding-time analysis (two/bta.py) in L0. It reads a list of points, then ; and the program, and writes
+\ the annotations that bta.py PROGRAM POINTS --enc writes, byte for byte:
+\   (echo "READ CALLEE:2:3 ROW=S0/PUSH/POP/S-END PAIRS=1 ;"; cat toys.fs) | ivm run bta.iv > ann.txt
+\ The points are bta.py's, with spaces for commas: WORD, WORD:i:j, ROW=a/b/c/d and PAIRS=1. CALLER>WORD and deeper
+\ pairs are not known here: they are taken for names of memo points, and refused as not defined.
 \ A program it refuses gives only lines that start with // error: from tsk.fs's check (underflow, arms of
-\ different depths, an unknown word) or from the analysis (.ERR). ROW= and the like are taken for names of memo points,
-\ and refused as not defined.
+\ different depths, an unknown word), from START, or from the analysis (.ERR).
 \
 \ ================ The parser and the effect check: tsk.fs's, word for word ================
 
@@ -329,7 +329,7 @@ DEFER DFS ( X -- codes f )
   REV SWAP REV SWAP PAIR TRIM UNPAIR REV SWAP REV SWAP DUP OPS PAIR PAIR 0 DEEPEN
   IF ELSE SWAP 2 ERR SWAP THEN ;
 
-\ ---- Binding times: 0 static, 1 dynamic, 2 the row (to come), 3 + 3 * a + b a pair kept apart ----
+\ ---- Binding times: 0 static, 1 dynamic, 2 the row, 3 + 3 * a + b a pair kept apart ----
 : HALVES ( x -- a b ) 3 - 3 /MOD SWAP ;
 : ONES ( l -- l ) NIL? IF ELSE UNCONS NIP ONES 1 SWAP CONS THEN ;
 : ANY ( l -- f ) NIL? IF DROP 0 ELSE UNCONS SWAP IF DROP 1 ELSE ANY THEN THEN ;
@@ -338,7 +338,11 @@ DEFER DFS ( X -- codes f )
 : FLATS ( st -- l )
   NIL? IF ELSE UNCONS FLATS SWAP DUP 3 < IF SWAP CONS ELSE HALVES -ROT SWAP CONS CONS THEN THEN ;
 : BITS ( l -- l ) NIL? IF ELSE UNCONS BITS SWAP 0= 0= SWAP CONS THEN ;
-: SLOTS ( l -- n ) NIL? IF DROP 0 ELSE UNCONS SLOTS SWAP 1 = + THEN ;
+: COUNT ( l x -- n ) SWAP NIL? IF DROP DROP 0 ELSE UNCONS -ROT OVER = -ROT COUNT + THEN ;
+: SLOTS ( st -- n ) FLATS 1 COUNT ;
+: ROWS ( st -- n ) FLATS 2 COUNT ;
+\ A memo point's outputs are dynamic, but for the row.
+: DYN ( l -- l ) NIL? IF ELSE UNCONS DYN SWAP 2 = 1 + SWAP CONS THEN ;
 : J1 ( x y -- z ) 2DUP = IF DROP ELSE DROP DROP 1 THEN ;
 : J ( x y -- z )
   2DUP = IF DROP
@@ -390,13 +394,16 @@ DEFER DFS ( X -- codes f )
 \ hw = ( have . want ): the frame have is to become want. The pairs that must be one value are built here,
 \ by two items; have is the frame then. A plan does the rest.
 : SETTLE, ( G hw -- G hw )
+  DUP UNPAIR ROWS SWAP ROWS = IF ELSE SWAP 5 ERR SWAP THEN
   DUP UNPAIR COLLAPSE
   IF SWAP UNPAIR SWAP ROT DUP -ROT 0 -ROT LABELS -ROT SWAP PAIR -ROT SWAP OVER PLANI,
     9 #, OVER LEAVES-OF LEN #, SWAP PLACES, P, 0 END, P, P, IT+ SWAP
   ELSE DROP THEN ;
 
 \ ---- Signatures: n binding times as one number, base 12, the top one in the highest digit ----
-\ (At most 8 fit.)
+\ At most 8 fit.
+\ In a key, h * C8 is added: h, at most 4, is how many dynamic slots the callers hold over the row.
+: C8 ( -- n ) 429981696 ;
 : PACK ( st acc n -- st sig ) DUP 0= IF DROP ELSE 1 - -ROT 12 * SWAP UNCONS -ROT + ROT PACK THEN ;
 \ Push them on st.
 : UNPACK ( st sig n -- st )
@@ -435,7 +442,12 @@ DEFER DFS ( X -- codes f )
 \ The labels of the leaves p works on, before and after.
 : SHUFS ( st p -- L L' )
   DUP ARITY ROT SWAP SPLITN NIP DUP ONES 0 -ROT LABELS DUP ROT L-SHUF LEAVES-OF SWAP LEAVES-OF SWAP ;
+\ Does p copy or drop the row?
+: ROW-LOST ( st p -- f )
+  DUP 8 < IF DROP ELSE 9 = IF UNCONS NIP ELSE DROP NIL THEN THEN
+  NIL? IF DROP 0 ELSE UNCONS DROP S1 ROWS THEN ;
 : SHUF, ( G st p -- G )
+  2DUP ROW-LOST IF ROT 5 ERR -ROT THEN
   DUP -ROT SHUFS PAIR OVER ARITY OVER UNPAIR DROP LEN =
   IF -ROT SWAP 1 #, SWAP #, SWAP
   ELSE NIP SWAP 9 #, OVER UNPAIR DROP LEN #, OVER UNPAIR NIP PLACES, P, SWAP THEN
@@ -446,15 +458,18 @@ DEFER DFS ( X -- codes f )
   UNPAIR UNPAIR DROP DUP 16 = SWAP 18 = OR IF DUP -ROT SWAP CONS CONS ELSE SWAP CONS THEN ;
 \ Write primitive p on operands of which some are pairs: they are made one value each.
 : OUTN ( p -- n ) DUP 16 = IF DROP 2 ELSE 20 = IF 0 ELSE 1 THEN THEN ;
-: EMITN, ( G ins p -- G )
+\ sn = ( codes . nout ): the codes to write then, and how many values they leave.
+: EMITX, ( G ins sn -- G )
+  OVER ROWS IF ROT 5 ERR -ROT THEN
   SWAP DUP ONES 0 -ROT LABELS DUP LEAVES-OF PAIR ROT 8 #, OVER UNPAIR NIP PLANL,
-  OVER UNPAIR SWAP ROUTE PAIR ROT SWAP UNPAIR ROT DUP -ROT S1 APPEND ROT SWAP NUMS, P,
-  ROT UNPAIR NIP LEN #, SWAP OUTN #, P, P, P, IT+ ;
+  OVER UNPAIR SWAP ROUTE PAIR ROT SWAP UNPAIR ROT DUP -ROT UNPAIR DROP APPEND ROT SWAP NUMS, P,
+  ROT UNPAIR NIP LEN #, SWAP UNPAIR NIP #, P, P, P, IT+ ;
+: EMITN, ( G ins p -- G ) DUP S1 SWAP OUTN PAIR EMITX, ;
 : OP1, ( G x -- G )
   SWAP 2 #, OVER UNPAIR NIP UNPAIR DROP #, OVER UNPAIR DROP #,
   SWAP UNPAIR UNPAIR NIP SWAP IF DUP ONES ELSE DUP THEN PLAN, P, P, P, IT+ ;
 : OP, ( G x -- G )
-  SWAP 1 Z@ IF SWAP DUP UNPAIR NIP UNPAIR NIP SPLIT? IF UNPAIR NIP UNPAIR SWAP EMITN, ELSE OP1, THEN ELSE NIP THEN ;
+  SWAP 1 Z@ IF SWAP DUP UNPAIR NIP UNPAIR NIP DUP ROWS IF ROT 5 ERR -ROT THEN SPLIT? IF UNPAIR NIP UNPAIR SWAP EMITN, ELSE OP1, THEN ELSE NIP THEN ;
 : I-OP1 ( G st p -- G st )
   DUP 18 = IF 1 ELSE 2 THEN ROT SWAP SPLITN ROT SWAP DUP ANY -ROT PAIR PAIR
   DUP ROT SWAP RESULT -ROT OP, SWAP ;
@@ -472,19 +487,52 @@ DEFER DFS ( X -- codes f )
 : I-SKEY ( G st -- G st ) SWAP 3 #, 0 #, P, IT+ SWAP 0 SWAP CONS ;
 : EMIT, ( G bt -- G ) SWAP 5 #, SWAP #, P, IT+ ;
 : I-EMIT ( G st -- G st )
-  UNCONS -ROT DUP 3 < IF EMIT, ELSE SWAP 1 Z@ IF SWAP S1 20 EMITN, ELSE NIP THEN THEN SWAP ;
+  UNCONS -ROT DUP 2 < IF EMIT, ELSE SWAP 1 Z@ IF SWAP S1 20 EMITN, ELSE NIP THEN THEN SWAP ;
 : LIT, ( G n -- G ) SWAP 0 #, SWAP #, P, IT+ ;
 : I-LIT ( G st n -- G st ) ROT SWAP LIT, SWAP 0 SWAP CONS ;
 : I-PRIM ( G st p -- G st )
   DUP 11 < IF I-SHUF ELSE DUP 19 < IF I-OP ELSE 19 = IF I-KEY ELSE I-EMIT THEN THEN THEN ;
 : DOTQ, ( G l -- G ) NIL? IF DROP ELSE UNCONS -ROT LIT, 0 EMIT, SWAP DOTQ, THEN ;
-\ c = ( 2 * id + memo . ( ins . outs ) )
-: CALL ( G st c -- G st r )
-  UNPAIR DUP UNPAIR 8 SWAP < SWAP 8 SWAP < OR
+
+\ ---- The row: the subject's object stack is the residual stack, below every dynamic slot ----
+\ So it cannot be copied, dropped or joined with anything else, and there is one at a time. A push puts a
+\ value below the slots held over the row, the callers' (13) and this frame's; a pop takes one from there.
+: HELD ( G st -- G st n ) DUP SLOTS ROT 13 Z@ ROT + ROT SWAP ;
+: HELDL ( n -- l ) DUP 0= IF DROP NIL ELSE DUP 0 PAIR SWAP 1 - HELDL CONS THEN ;
+\ The value over n slots, and under them.
+: TURN ( n -- over under ) HELDL DUP 0 0 PAIR SWAP CONS SWAP 0 0 PAIR S1 APPEND ;
+\ An item with no plan: take k entries off, write the codes, put n on.
+: ROW, ( G codes kn -- G )
+  -ROT SWAP 8 #, 0 #, 0 #, P, SWAP NUMS, P, SWAP UNPAIR -ROT #, SWAP #, P, P, P, IT+ ;
+: ROW? ( G st -- G st ) UNCONS OVER 2 = IF ELSE ROT 5 ERR -ROT THEN CONS ;
+: R-OPEN ( G st -- G st )
+  DUP ROWS ROT 15 Z@ ROT OR IF 5 ERR THEN NIL 0 1 PAIR ROW, SWAP 2 SWAP CONS ;
+: R-CLOSE ( G st -- G st ) ROW? UNCONS NIP SWAP NIL 1 0 PAIR ROW, SWAP ;
+: R-POP ( G st -- G st )
+  ROW? HELD ROT 1 Z@ IF SWAP TURN SWAP ROUTE 0 1 PAIR ROW, ELSE NIP THEN SWAP 1 SWAP CONS ;
+: PUSH, ( G nv -- G ) UNPAIR S1 -ROT TURN ROUTE 0 PAIR ROT SWAP EMITX, ;
+: R-PUSH ( G st -- G st )
+  UNCONS ROT SWAP ROW? HELD PAIR ROT SWAP UNPAIR ROT PAIR ROT 1 Z@ IF SWAP PUSH, ELSE NIP THEN SWAP ;
+: I-ROW ( G st i -- G st )
+  DUP 0= IF DROP R-OPEN ELSE DUP 1 = IF DROP R-PUSH ELSE 2 = IF R-POP ELSE R-CLOSE THEN THEN THEN ;
+
+\ ---- Calls: c = ( ( rw . 2 * id + memo ) . ( ins . outs ) ), rw whether the word works on the row ----
+\ The callee's h goes in 14: 9 if the call is refused. mr = ( memo . what stays on the stack ).
+: ROWH ( G mr -- G )
+  UNPAIR DUP ROWS IF ROT 5 ERR -ROT THEN SLOTS ROT 13 Z@ ROT + ROT OVER *
+  OVER 4 SWAP < OR IF DROP 6 ERR 9 THEN 14 FLD! ;
+: CALLEE-H ( G st c -- G st c )
+  DUP UNPAIR DROP UNPAIR SWAP
+  IF 2 /MOD DROP -ROT PAIR DUP UNPAIR UNPAIR NIP UNPAIR DROP SPLITN DROP SWAP -ROT PAIR ROT SWAP ROWH SWAP UNPAIR
+  ELSE DROP ROT 0 14 FLD! -ROT THEN ;
+: CALL1 ( G st c -- G st r )
+  UNPAIR SWAP UNPAIR NIP SWAP DUP UNPAIR 8 SWAP < SWAP 8 SWAP < OR
   IF DROP DROP SWAP 3 ERR SWAP 0
-  ELSE ROT SWAP UNPAIR -ROT 0 SWAP PACK SWAP ROT PAIR -ROT PAIR ROT SWAP LOOKUP
+  ELSE ROT SWAP UNPAIR -ROT 0 SWAP PACK SWAP ROT PAIR -ROT PAIR
+    ROT 14 Z@ C8 * ROT UNPAIR ROT + PAIR LOOKUP
     ROT UNPAIR ROT DUP 0= IF DROP DROP SWAP 1 ERR SWAP 0 ELSE 1 - SWAP UNPACK 1 THEN
   THEN ;
+: CALL ( G st c -- G st r ) CALLEE-H ROT 14 Z@ 9 = IF NIP SWAP 0 ELSE -ROT CALL1 THEN ;
 DEFER WALK ( G st items -- G st r )
 \ The arms of an IF are written as two lists; both must be walked before either can be ended, as the
 \ ends must agree. So the first is put by, with its count, while the second is walked.
@@ -512,8 +560,9 @@ DEFER WALK ( G st items -- G st r )
   ELSE DUP 1 = IF DROP I-PRIM 1
   ELSE DUP 2 = IF DROP CALL
   ELSE DUP 3 = IF DROP I-IF
-  ELSE 4 = IF ROT SWAP DOTQ, SWAP 1
-  ELSE DROP I-SKEY 1 THEN THEN THEN THEN THEN ;
+  ELSE DUP 4 = IF DROP ROT SWAP DOTQ, SWAP 1
+  ELSE DUP 5 = IF DROP DROP I-SKEY 1
+  ELSE DROP I-ROW 1 THEN THEN THEN THEN THEN THEN ;
 : WALK ( G st items -- G st r )
   NIL? IF DROP 1
   ELSE UNCONS -ROT PAIR ROT SWAP UNPAIR ITEM IF ROT WALK ELSE ROT DROP 0 THEN THEN ;
@@ -530,8 +579,10 @@ DEFER WALK ( G st items -- G st r )
 : W-ST ( w -- st ) DUP UNPAIR DROP UNPAIR NIP SWAP W-INS NIL -ROT UNPACK ;
 : MEMO? ( w -- w m ) DUP UNPAIR DROP UNPAIR DROP 2 /MOD DROP ;
 : ENTER ( G k -- w G st body )
+  DUP UNPAIR NIP C8 /MOD NIP ROT SWAP 13 FLD! SWAP
   SWAP OVER UNPAIR DROP 2 /MOD NIP SWAP 8 Z> ROT SWAP FETCH -ROT 8 FLD! SWAP
-  ROT SWAP UNPAIR -ROT PAIR SWAP OVER W-ST SWAP PAIR ROT SWAP UNPAIR ;
+  ROT SWAP UNPAIR -ROT PAIR SWAP OVER W-ST SWAP PAIR ROT SWAP UNPAIR
+  PAIR SWAP OVER UNPAIR DROP ROWS 15 FLD! SWAP UNPAIR ;
 \ Join the outputs o to those k has in the table. (They may not only grow: static in one round, a pair in the
 \ next, and the join of these is dynamic.)
 : WITH ( o out -- o out ) DUP IF DUP ROT 1 - SWAP 1 - JSIG 1 + SWAP THEN ;
@@ -542,7 +593,7 @@ DEFER WALK ( G st items -- G st r )
 \ Walk the variant k once, and note what it returns. A memo point's outputs are dynamic.
 : FIX ( G k -- G )
   ENTER WALK
-  IF ROT MEMO? IF SWAP ONES SWAP THEN UNPAIR UNPAIR NIP ROT SWAP 0 SWAP PACK NIP 1 + SETOUT
+  IF ROT MEMO? IF SWAP DYN SWAP THEN UNPAIR UNPAIR NIP ROT SWAP 0 SWAP PACK NIP 1 + SETOUT
   ELSE DROP NIP THEN ;
 : FIXES ( G ks -- G ) NIL? IF DROP ELSE UNCONS -ROT FIX SWAP FIXES THEN ;
 \ Every variant in turn, in the order met (bta.py's: with pairs it can matter), until nothing changes.
@@ -552,9 +603,21 @@ DEFER WALK ( G st items -- G st r )
 : OUTS@ ( G w -- G w res )
   DUP UNPAIR DROP ROT 3 Z> ROT SWAP TTAKE DROP DUP UNPAIR NIP UNPAIR DROP -ROT SWAP CONS
   ROT SWAP 3 FLD! -ROT DUP IF 1 - THEN OVER W-OUTS NIL -ROT UNPACK ;
-\ v = ( inputs . ( outputs . memo ) ), the variant being written.
+\ A memo point that takes the row says which static inputs are its widths (WORD:i:j, 0 the deepest; in 16).
+\ 1 + the place of input i among the static entries; 0 if it is not static.
+: WIDTH ( in i -- n )
+  OVER LEN OVER SWAP <
+  IF SWAP REV SWAP SPLITN SWAP UNCONS DROP IF DROP 0 ELSE FLATS 0 COUNT 1 + THEN ELSE DROP DROP 0 THEN ;
+: WIDTH2 ( in ij -- ww ) 2DUP UNPAIR DROP WIDTH -ROT UNPAIR NIP WIDTH PAIR ;
+: WIDTHS ( G w -- G w ww )
+  MEMO? OVER W-ST ROWS *
+  IF DUP UNPAIR DROP UNPAIR DROP 2 /MOD NIP ROT 16 Z@ ROT SWAP FETCH NIP ROT DUP W-ST ROT WIDTH2
+    DUP UNPAIR * IF ELSE ROT 7 ERR -ROT THEN
+  ELSE 0 0 PAIR THEN ;
+\ v = ( inputs . ( outputs . ( memo . widths ) ) ), the variant being written.
 : V-RES ( v -- res ) UNPAIR NIP UNPAIR DROP ;
-: V-MEMO ( v -- m ) UNPAIR NIP UNPAIR NIP ;
+: V-MEMO ( v -- m ) UNPAIR NIP UNPAIR NIP UNPAIR DROP ;
+: V-WW ( v -- ww ) UNPAIR NIP UNPAIR NIP UNPAIR NIP ;
 : HEAD, ( v G -- v G )
   OVER UNPAIR DROP FLATS DUP LEN ROT SWAP #, SWAP REV BITS NUMS, OVER V-RES FLATS LEN #, OVER V-MEMO #, ;
 : LIFTS, ( G hw -- G ) UNPAIR 0 -ROT LABELS LIFT? IF PLANI, ELSE DROP THEN ;
@@ -562,10 +625,10 @@ DEFER WALK ( G st items -- G st r )
 : TAIL, ( v G st -- G )
   ROT DUP V-RES ROT SWAP PAIR ROT SWAP SETTLE, >H OVER V-MEMO
   IF H> SWAP }L SWAP UNPAIR PLAN, ELSE H> LIFTS, }L 0 #, 0 #, P, THEN
-  OVER UNPAIR DROP FLATS SLOTS #, SWAP V-RES FLATS SLOTS #,
-  0 #, 0 #, 0 #, P, P, P, P, P, P, P, P, P, P, ;
+  OVER UNPAIR DROP SLOTS #, OVER V-RES SLOTS #, SWAP V-WW UNPAIR -ROT #, SWAP #, 0 #, P, P, P, P, P, P, P, P, P, P, ;
+: V-REC ( wr ww -- v ) SWAP UNPAIR -ROT MEMO? ROT PAIR ROT SWAP PAIR SWAP W-ST SWAP PAIR ;
 : VARIANT, ( G k -- G )
-  ENTER PAIR >H SWAP OUTS@ SWAP MEMO? SWAP W-ST -ROT PAIR PAIR SWAP HEAD,
+  ENTER PAIR >H SWAP WIDTHS -ROT OUTS@ PAIR ROT V-REC SWAP HEAD,
   H> SWAP L{ SWAP UNPAIR WALK DROP TAIL, ;
 : VARIANTS, ( G ks -- G ) NIL? IF DROP ELSE UNCONS -ROT VARIANT, SWAP VARIANTS, THEN ;
 \ Until the queue is empty.
@@ -580,12 +643,18 @@ DEFER WALK ( G st items -- G st r )
   1 1 FLD! 0 7 FLD! DRIVE, 5 Z@ END, 0 2 FLD! 9 Z@ REV UNCONS NIP 1 SWAP MEMOS, 2 Z@ END, P, ;
 
 \ ---- The program, its calls resolved ----
-\ ( 2 . id ) becomes ( 2 . ( 2 * id + memo . ( ins . outs ) ) ), or ( 5 . 0 ) for SKEY.
-\ X = ( D . ( M . sk ) ): D the effects, ( id . ( ins . outs ) ); M the memo points' ids; sk SKEY's.
+\ ( 2 . id ) becomes ( 2 . ( ( rw . 2 * id + memo ) . ( ins . outs ) ) ), or ( 5 . 0 ) for SKEY, or ( 6 . i ) for a
+\ word of ROW=. X = ( D . E ): D the effects, ( id . ( ins . outs ) ); E = ( ( M . sk ) . ( RI . RW ) ): the ids of the memo
+\ points, of SKEY, of the words of ROW=, and of the words that work on the row.
+: INDEX ( l x -- i ) SWAP NIL? IF DROP DROP 9 ELSE UNCONS -ROT OVER = IF DROP DROP 0 ELSE INDEX 1 + THEN THEN ;
+: RCALL1 ( E id -- item )
+  SWAP UNPAIR ROT ROT UNPAIR ROT DUP ROT =
+  IF DROP DROP DROP 5 0 PAIR
+  ELSE DUP ROT SWAP HAS OVER 2 * + ROT ROT SWAP UNPAIR ROT DUP -ROT HAS -ROT INDEX
+    DUP 4 < IF NIP NIP 6 SWAP PAIR ELSE DROP SWAP PAIR 2 SWAP PAIR THEN THEN ;
 : RCALL ( X id -- X item )
-  SWAP UNPAIR DUP -ROT PAIR -ROT UNPAIR ROT DUP ROT =
-  IF DROP DROP 5 0 PAIR
-  ELSE DUP ROT SWAP HAS OVER 2 * + SWAP ROT UNPAIR -ROT FETCH -ROT SWAP PAIR -ROT PAIR 2 SWAP PAIR THEN ;
+  SWAP UNPAIR ROT 2DUP RCALL1 PAIR ROT SWAP UNPAIR -ROT SWAP FETCH ROT UNPAIR
+  OVER 2 = IF ROT PAIR PAIR ELSE ROT DROP PAIR THEN -ROT SWAP PAIR SWAP ;
 DEFER RES ( X items -- X items )
 : RES1 ( X item -- X item )
   UNPAIR OVER 2 = IF NIP RCALL
@@ -605,23 +674,53 @@ DEFER RES ( X items -- X items )
 \    3 the table   4 whether it changed   5 how many variants are numbered   6 the queue of their keys
 \    7 the error   8 the bodies   9 the keys of all numbered variants, last first
 \   10 what is put by   11 whether PAIRS=1   12 the keys of the table, last first
+\   13 h of the variant walked   14 h of the callee   15 whether the variant takes the row   16 the widths
 : G0 ( B k -- G )
-  SWAP NIL 0 0 0 0 1 0 0 0 0 0 0 0 0 PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR SWAP 8 FLD!
+  SWAP NIL 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR
+  PAIR PAIR PAIR PAIR SWAP 8 FLD!
   OVER S1 12 FLD! OVER QUEUE SWAP 0 1 PAIR PAIR S1 3 FLD! ;
 : .TOKS ( l -- ) NIL? IF DROP ELSE UNCONS SWAP UNPAIR SWAP IF EMIT ELSE . THEN SP .TOKS THEN ;
 : .ERR ( e -- )
   ." // error: " DUP 1 = IF DROP ." a word or an arm never returns"
   ELSE DUP 2 = IF DROP ." a shuffle needs more than 6 steps"
-  ELSE 4 = IF ." IF on a pair"
-  ELSE ." a word has a DEFER but no definition, or more than 8 inputs or outputs" THEN THEN THEN NL ;
+  ELSE DUP 4 = IF DROP ." IF on a pair or the row"
+  ELSE DUP 5 = IF DROP ." the row is copied, dropped, joined with something else, used as a value, or not where it must be"
+  ELSE DUP 6 = IF DROP ." slots are held over the row at a call: any at a memo point's, or more than 4"
+  ELSE 7 = IF ." a memo point takes the row, and its widths are not given (WORD:i:j) or not static"
+  ELSE ." a word has a DEFER but no definition, or more than 8 inputs or outputs" THEN THEN THEN THEN THEN THEN NL ;
 : .G ( G -- ) 7 Z@ DUP IF .ERR DROP ELSE DROP 0 Z> REV .TOKS DROP 59 EMIT NL THEN ;
-: ANALYZE ( p defs ms main -- )
-  ROT BODIES ROT OVER EFFS SWAP PAIR SWAP RESB NIP SWAP 2 * 1 + 0 PAIR G0 SWAP 11 FLD! ROUNDS ANNOTATE .G ;
-: IDS ( dict names -- dict ids bad )
+\ The words that call one of S, themselves or through others, are added to S.
+DEFER CALLS ( S items -- S f )
+: CALLS1 ( S item -- S f )
+  UNPAIR OVER 2 = IF NIP OVER SWAP HAS
+  ELSE OVER 3 = IF NIP UNPAIR -ROT CALLS IF NIP 1 ELSE SWAP CALLS THEN ELSE DROP DROP 0 THEN THEN ;
+: CALLS ( S items -- S f ) NIL? IF DROP 0 ELSE UNCONS -ROT CALLS1 IF NIP 1 ELSE SWAP CALLS THEN THEN ;
+: ADD1 ( S b -- S b c )
+  DUP UNPAIR UNPAIR NIP PAIR ROT SWAP UNPAIR ROT SWAP CALLS ROT SWAP
+  IF 2DUP HAS IF DROP 0 ELSE SWAP CONS 1 THEN ELSE DROP 0 THEN ROT SWAP ;
+: ADD ( S B -- S B c )
   NIL? IF 0
-  ELSE UNCONS -ROT 2DUP SWAP FIND
-    IF ID-OF NIP 0 ELSE DROP ." // error: the memo point `" .STR ." ` is not defined" NL 0 1 THEN
-    PAIR -ROT SWAP IDS PAIR ROT UNPAIR ROT UNPAIR ROT OR -ROT CONS SWAP THEN ;
+  ELSE UNCONS -ROT ADD1 PAIR -ROT SWAP ADD PAIR ROT SWAP UNPAIR ROT UNPAIR ROT OR -ROT SWAP CONS SWAP THEN ;
+: CALLERS ( S B -- S B ) ADD IF CALLERS THEN ;
+\ What the first line asks for, o: 0 whether PAIRS=1   1 the memo points, ( id . widths )   2 the words of ROW=   3 SKEY's id
+\ 4 how many errors
+: IDS-OF ( l -- ids ) NIL? IF ELSE UNCONS IDS-OF SWAP UNPAIR DROP SWAP CONS THEN ;
+: MKE ( o RW -- E )
+  SWAP 1 Z@ IDS-OF SWAP 3 Z@ ROT SWAP PAIR SWAP 2 Z@ NIP ROT PAIR PAIR ;
+: ANALYZE ( o defs main -- )
+  -ROT BODIES SWAP 2 Z@ ROT CALLERS -ROT 2DUP MKE NIP ROT DUP EFFS ROT PAIR SWAP RESB NIP
+  ROT 2 * 1 + 0 PAIR G0 SWAP 0 Z@ ROT SWAP 11 FLD! SWAP 1 Z@ NIP 16 FLD! ROUNDS ANNOTATE .G ;
+\ Cut l at the first c.
+: SPLITC ( c l -- a b f )
+  NIL? IF NIP NIL 0
+  ELSE UNCONS -ROT 2DUP = IF DROP DROP NIL SWAP 1 ELSE -ROT SWAP SPLITC PAIR -ROT CONS SWAP UNPAIR THEN THEN ;
+: WIDTHS-OF ( l f -- ij ) IF 58 SWAP SPLITC DROP NUM-VAL SWAP NUM-VAL SWAP PAIR ELSE DROP 99 99 PAIR THEN ;
+: ID1 ( dict name -- dict x bad )
+  58 SWAP SPLITC WIDTHS-OF PAIR SWAP OVER UNPAIR DROP OVER FIND
+  IF ID-OF ROT UNPAIR NIP PAIR 0
+  ELSE DROP SWAP UNPAIR DROP ." // error: the memo point `" .STR ." ` is not defined" NL 0 1 THEN ;
+: IDS ( dict names -- dict ids bad )
+  NIL? IF 0 ELSE UNCONS -ROT ID1 PAIR -ROT SWAP IDS PAIR ROT UNPAIR ROT UNPAIR ROT OR -ROT CONS SWAP THEN ;
 : S-SKEY ( -- l ) 83 75 69 89 S4 ;
 : IN-OUT ( e -- ins outs ) ENT-NIO ROT DROP ;
 \ The analysis takes SKEY to push one value; the residual MAIN is ( -- ).
@@ -632,17 +731,40 @@ DEFER RES ( X items -- X items )
   DUP S-MAIN SWAP FIND IF IN-OUT + 0= ELSE DROP 0 THEN
   DUP IF ELSE ." // error: there is no MAIN ( -- )" NL THEN ;
 : S-PAIRS1 ( -- l ) 73 82 83 61 49 S5 65 SWAP CONS 80 SWAP CONS ;
-\ Take PAIRS=1 out of the memo points: p, whether it was there.
-: OPTS ( names -- names p )
-  NIL? IF 0 ELSE UNCONS OPTS ROT S-PAIRS1 TOK= IF DROP DROP 1 ELSE ROT CONS SWAP THEN THEN ;
+: S-ROW ( -- l ) 82 79 87 S3 ;
+: SLASHES ( l -- names ) 47 SWAP SPLITC IF SLASHES CONS ELSE DROP S1 THEN ;
+: OPT ( o name -- o )
+  S-PAIRS1 TOK= IF DROP 1 0 FLD!
+  ELSE DUP 61 SWAP SPLITC PAIR SWAP S-ROW STR= SWAP UNPAIR ROT *
+    IF NIP SLASHES 2 FLD! ELSE DROP SWAP 1 Z> ROT SWAP CONS 1 FLD! THEN THEN ;
+: OPTS ( o names -- o ) NIL? IF DROP ELSE UNCONS -ROT OPT SWAP OPTS THEN ;
+: O0 ( -- o ) 0 NIL NIL 0 0 0 PAIR PAIR PAIR PAIR PAIR ;
+: BAD+ ( o bad -- o ) SWAP 4 Z@ ROT + 4 FLD! ;
+\ The words of ROW= must have these effects. (One that is not defined is found later.)
+: ROW-EFFS ( -- l ) 0 1 PAIR 2 1 PAIR 1 2 PAIR 1 0 PAIR S4 ;
+: ROW1 ( dict name io -- dict bad )
+  SWAP ROT SWAP OVER FIND
+  IF IN-OUT PAIR ROT UNPAIR ROT UNPAIR ROT = -ROT = * 0= ELSE DROP NIP 0 THEN ;
+: ROW-BAD ( dict names effs -- dict bad )
+  NIL? IF DROP NIL? NIP 0=
+  ELSE SWAP NIL? IF DROP DROP 1
+  ELSE UNCONS ROT UNCONS ROT SWAP PAIR -ROT PAIR ROT SWAP UNPAIR ROW1 IF NIP 1 ELSE SWAP UNPAIR ROW-BAD THEN THEN THEN ;
+: O-ROW ( dict o -- dict o )
+  2 Z@ NIL? IF DROP
+  ELSE ROT SWAP ROW-EFFS ROW-BAD
+    DUP IF ." // error: ROW= is not four words ( -- R ) ( R v -- R ) ( R -- R v ) ( R -- )" NL THEN
+    ROT SWAP BAD+ THEN ;
+\ Names become ids.
+: O-ID1 ( dict o names -- dict o ids ) ROT SWAP IDS PAIR ROT SWAP UNPAIR ROT SWAP BAD+ SWAP ;
+: O-IDS ( dict o -- dict o ) 1 Z> O-ID1 1 FLD! 2 Z> O-ID1 IDS-OF 2 FLD! ;
+: O-WORDS ( dict o -- dict o )
+  SWAP SKEY-OK SWAP MAIN-OK ROT * 0= ROT SWAP BAD+
+  SWAP DUP S-SKEY SWAP FIND IF ID-OF ELSE DROP 4294967295 THEN ROT SWAP 3 FLD! ;
 : START ( names defs dict -- )
-  PAIR SWAP OPTS -ROT SWAP UNPAIR
-  ROT IDS PAIR SWAP SKEY-OK SWAP MAIN-OK ROT * ROT UNPAIR ROT 0= OR
-  IF DROP DROP DROP DROP
-  ELSE SWAP DUP S-SKEY SWAP FIND IF ID-OF ELSE DROP 4294967295 THEN
-    ROT SWAP PAIR SWAP S-MAIN SWAP FIND DROP ID-OF
-    2DUP SWAP UNPAIR DROP SWAP HAS
-    IF DROP DROP DROP DROP ." // error: MAIN cannot be a memo point" NL ELSE ANALYZE THEN
+  ROT O0 SWAP OPTS O-ROW O-IDS O-WORDS 4 Z@
+  IF DROP DROP DROP
+  ELSE SWAP S-MAIN SWAP FIND DROP ID-OF SWAP 1 Z@ IDS-OF ROT DUP -ROT HAS
+    IF DROP DROP DROP ." // error: MAIN cannot be a memo point" NL ELSE ROT SWAP ANALYZE THEN
   THEN ;
 : NAMES ( l -- l ) NEXT NIL? IF DROP ELSE S-SEMI TOK= IF DROP ELSE SWAP CONS NAMES THEN THEN ;
 : MAIN ( -- )
