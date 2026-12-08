@@ -51,9 +51,10 @@ must be built.
     ('call', vname, memo)
     ('if', flag, then, else, tplan, eplan)   each arm's plan makes its end agree with the join
 
-Refusals (exit with "bta: ..."): a SPEC that names an undefined word; IF arms that leave different depths, or of which only one has
+Refusals (exit with "bta: ..."): a SPEC that names an undefined word, or the
+entry as a memo point; an entry that is not ( -- ), a SKEY that is not ( -- c ); IF arms that leave different depths, or of which only one has
 the row; a word that leaves more or fewer items than its effect declares; a word that never
-returns; misuse of the row; more than 4 slots held over the row (a growing h); an unknown
+returns, or a call of one; a call of a word with no definition; a stack underflow; misuse of the row; more than 4 slots held over the row (a growing h); an unknown
 primitive or item; a shuffle the search does not find.
 """
 import os
@@ -205,6 +206,12 @@ class BTA:
         for w in [*self.memo, *self.row, *(w for p in self.pairs for w in p)]:
             if w not in words:
                 refuse(f'SPEC names {w}, which the program does not define')
+        if entry not in words or words[entry].ins or words[entry].outs:
+            refuse(f'there is no {entry} ( -- )')
+        if 'SKEY' in words and (words['SKEY'].ins, words['SKEY'].outs) != (0, 1):
+            refuse('SKEY is not ( -- c )')
+        if entry in self.memo or any(w == entry for _, w in self.pairs):
+            refuse(f'{entry} cannot be a memo point')
         self.rowwords = self.reach_row()
         self.out = {}        # (word, sig, memo, h) -> output signature (None: not known yet)
         self.keyof = {}
@@ -233,6 +240,8 @@ class BTA:
 
     def name(self, key):
         w, sig, memo, h = key
+        if w == self.entry and not memo:     # the entry itself has the bare name
+            w += '~'
         return w + ('!' if memo else '') + ('~' + ''.join(map(show, sig)) if sig else '') + (f'^{h}' if h else '')
 
     def route(self, start, goal):
@@ -241,10 +250,15 @@ class BTA:
     def plan(self, bts, want):
         return plan(list(bts), list(want)) if self.final else None
 
+    def need(self, st, n, what):
+        if len(st) < n:
+            refuse(f'stack underflow at {what} in {self.cur}')
+
     # -- moving leaves
 
     def shuffle(self, p, st, out):
         n, idx = SHUF[p]
+        self.need(st, n, p)
         ins = st[len(st) - n:]
         del st[len(st) - n:]
         st.extend(ins[i] for i in idx)
@@ -340,6 +354,7 @@ class BTA:
                 for c in it[1]:
                     out += [('lit', ord(c)), ('emit', 'S')]
             elif k == 'if':
+                self.need(st, 1, 'IF')
                 f = st.pop()
                 if isp(f) or f == 'R':
                     refuse(f'IF on a pair or the row in {self.cur}')
@@ -369,10 +384,12 @@ class BTA:
             out.append(('key',))
             return
         if p == 'EMIT':
+            self.need(st, 1, p)
             return self.dynamic([st.pop()], p, 0, out)
         if p not in OPS:
             refuse(f'unknown primitive {p}')
         n, m = OPS[p]
+        self.need(st, n, p)
         ins = st[len(st) - n:]
         del st[len(st) - n:]
         if p == 'UNPAIR' and isp(ins[0]):
@@ -394,7 +411,10 @@ class BTA:
         if w in self.row:
             self.rowop(self.row[w], st, out)
             return True
+        if w not in self.words:
+            refuse(f'{self.cur} calls {w}, which is not defined')
         W = self.words[w]
+        self.need(st, W.ins, w)
         args = tuple(st[len(st) - W.ins:])
         del st[len(st) - W.ins:]
         memo = w in self.memo or (self.cur, w) in self.pairs
@@ -411,6 +431,8 @@ class BTA:
             self.changed = True
         self.keyof[self.name(key)] = key
         if self.out[key] is None:
+            if self.final:       # the rest of the path, this call with it, would be lost
+                refuse(f'{self.cur} calls {w}, which never returns')
             return False
         st.extend(self.out[key])
         out.append(('call', self.name(key), memo))
@@ -476,7 +498,7 @@ class BTA:
         while todo:
             key = todo.pop()
             w, sig, memo, h = key
-            n = self.entry if w == self.entry else self.name(key)
+            n = self.entry if key == (self.entry, (), True, 0) else self.name(key)
             if n in res:
                 continue
             st, out, endplan = self.body(key)
@@ -511,7 +533,7 @@ def encode(variants, entry='MAIN'):
     """The annotations as text for tl.fs: numbers, N (nil), C (cons) and P (pair), postfix,
     ending with ;. The program is ( variants . memos ): the list of variants, the entry
     first, and the list of ( vid . variant ) for the memo variants (the driver's Trick runs
-    over it). A variant is the record ( nin . ( sig . ( nout . ( memo . ( body . ( endplan .
+    over it). A call's vid is the callee's place in the list. A variant is the record ( nin . ( sig . ( nout . ( memo . ( body . ( endplan .
     ( nind . ( hout . ( wi . ( wo . 0 ) ) ) ) ) ) ) ) ) ): nin entries in, sig their binding
     times bottom first (0 S, 1 D or R), nout entries out; for a residual word's header, nind
     and hout, the D slots in and out, and, if it takes the row, wi and wo, 1 + the positions of
@@ -525,7 +547,17 @@ def encode(variants, entry='MAIN'):
       ( 7 . ( flag . ( ( then . else ) . ( tplan . eplan ) ) ) ) IF
       ( 8 . ( ( plan . codes ) . ( k . nout ) ) ) plan, k entries off, codes, nout dynamic ones on
       ( 9 . ( ( k . js ) . codes ) ) the top k entries become those js from the top, deepest first"""
-    names = [entry] + sorted(n for n in variants if n != entry)
+    names = [entry]          # numbered as they are met, variant by variant
+
+    def meet(items):
+        for it in items:
+            if it[0] == 'call' and it[1] not in names:
+                names.append(it[1])
+            elif it[0] == 'if':
+                meet(it[2])
+                meet(it[3])
+    for n in names:
+        meet(variants[n].items)
     vid = {n: i for i, n in enumerate(names)}
     out = []
 
