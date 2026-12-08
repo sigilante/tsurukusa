@@ -64,7 +64,7 @@ The compiler of `tsk.fs`'s interpreter beside rung 3's, which `mix.py` made in 7
 ## The analysis in L0
 
 `bta.fs` is `bta.py` in L0, with the row and with pairs kept apart to depth 1 (`ROW=`, `WORD:i:j`, `PAIRS=1`), but without
-`CALLER>WORD` and deeper pairs. It writes `bta.py`'s annotations, byte for byte, of
+`CALLER>WORD` and deeper pairs. Where both take a program they have always written the same bytes; `check.sh bta` compares them on 26, among them
 
 | | interactions |
 |---|---|
@@ -78,15 +78,16 @@ compiler: `check.sh toy` and `tsk` start from `bta.fs`'s annotations. Python sti
 texts the compilers read, and the annotations `check.sh bta` compares with.
 
 - The parser and the effect check are `tsk.fs`'s, so `bta.fs` refuses what `tsk` refuses, also in words that are never called: a word used before
-  its definition or DEFER, a missing SKEY. `bta.py` looks only at what MAIN reaches, and takes such programs. What `tsk` lets pass (a `."` or an IF that is not closed, a second `--` in
-  an effect), `bta.fs` does too.
+  its definition or DEFER, a use of SKEY where it is not defined. `bta.py` looks only at what MAIN reaches, and takes such programs. What `tsk` lets pass (a `."` or an IF that is not closed, a second `--` in
+  an effect), `bta.fs` does too, where `bta.py` refuses or stops with a Python error.
 - Both refuse a MAIN that is not `( -- )` or is a memo point, a SKEY or a word of `ROW=` with another effect than it must have, any use of the row as a value, and a call of a
   word that never returns, even in an arm that a constant flag rules out. `refused/` has a program for each refusal.
-- A word may have at most 8 inputs and 8 outputs (`refused/limit-inputs.fs`); `bta.py` has no such limit.
+- `bta.fs`'s messages do not say in which word the fault is; `bta.py`'s mostly do.
+- A word that is called may have at most 8 inputs and 8 outputs (`refused/limit-inputs.fs`); `bta.py` has no such limit.
 - The table has an entry for each word, signature and number of slots held over the row. All but the word is one number, so an entry is cheap to copy. Every variant is walked in turn,
   in `bta.py`'s order, until nothing changes. That is slow on long chains of calls: about the cube of their length (measured before pairs and the row: 736M interactions for 160 words).
 - The shuffles are found depth first with a growing bound, which needs no set of states seen and finds the same code as `bta.py`'s
-  breadth-first search. It stops at 6 steps, so it refuses some programs `bta.py` takes. PAIR is tried if a pair must be built, or if 4 different values must be kept once what both stacks have at the bottom
+  breadth-first search. It stops at 6 steps, so it refuses some programs `bta.py` takes (`refused/limit-steps.fs`). PAIR is tried if a pair must be built, or if 4 or more different values must be kept once what both stacks have at the bottom
   is set aside: something must be done to the lowest of them, with at most two above it, so without PAIR one would be lost.
 - An IF's arms must agree at the end, and a pair kept apart in one arm may have to be built there. So the text of the first arm is put by until the second has been walked.
 - Variants are numbered as they are met, now in `bta.py` too. (They were sorted by name.)
@@ -106,10 +107,10 @@ Random programs (the generators are not in the repository):
 
 ## What the tests can see
 
-The toy, the 63 programs and `tsk.fs` all passed with that wrong `mix.fs`. So `check.sh small` runs 21 small
+The toy, the 63 programs and `tsk.fs` all passed with that wrong `mix.fs`. So `check.sh small` runs 22 small
 subjects (`cases/`) by four routes: `mix.fs`, `tl.fs`, the compiler `cog1` makes, and, but for the 4 that must be
-refused, `tlmix.py`. It also runs 12 of the residuals beside their subjects. `mutate.py` measures what they see: it forces each IF of
-`mix.fs` to each side, 208 mutants. The cases see 199, and the toy one more (a row's width). Nothing sees the other 8.
+refused, `tlmix.py`. It also runs 13 of the residuals beside their subjects. `mutate.py` measures what they see: it forces each IF of
+`mix.fs` to each side, 208 mutants. The cases see 200. Nothing sees the other 8.
 By reading, they cannot change an output: three only cost more (an entry copied that could be moved, twice; memo keys
 compared without their hashes), one weakens the hash, one runs an empty plan, and three are cases that do not arise (lists of static values of different
 lengths, two variants with one hash and the same values, a memo variant that is not in the program). Other kinds of mistake were not tried this way.

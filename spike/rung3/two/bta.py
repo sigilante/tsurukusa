@@ -52,7 +52,8 @@ must be built.
     ('if', flag, then, else, tplan, eplan)   each arm's plan makes its end agree with the join
 
 Refusals (exit with "bta: ..."): a SPEC that names an undefined word, or the
-entry as a memo point; an entry that is not ( -- ), a SKEY that is not ( -- c ); IF arms that leave different depths, or of which only one has
+entry as a memo point; an entry that is not ( -- ), a SKEY that is not ( -- c ); ROW= words with other effects than
+those above; the row used as a value; IF arms that leave different depths, or of which only one has
 the row; a word that leaves more or fewer items than its effect declares; a word that never
 returns, or a call of one; a call of a word with no definition; a stack underflow; misuse of the row; more than 4 slots held over the row (a growing h); an unknown
 primitive or item; a shuffle the search does not find.

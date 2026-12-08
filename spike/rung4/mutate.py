@@ -4,7 +4,7 @@ bta.fs, each after its parser, which is tsk.fs's) to each side in turn and runs 
 output differs from the right one: for mix.fs, cases/; for bta.fs, the cases without PAIRS=2 and refused/. If none does,
 on a large one: the row toy's fib (rung 3's out/s7, as check.sh first), or, for bta.fs, mix.fs. Prints the mutants that
 only the large one sees, and those nothing sees. Run check.sh small (or bta) first. Needs IVM; three ivm at a time,
-256 MB each; about 90 seconds for mix.fs."""
+256 MB each; about 90 seconds for mix.fs, 20 minutes for bta.fs. bta.fs's analysis starts at its banner "The analysis"."""
 import glob
 import os
 import re

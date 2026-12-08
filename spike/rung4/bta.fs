@@ -1,8 +1,10 @@
 \ bta.fs: rung 3's binding-time analysis (two/bta.py) in L0. It reads a list of points, then ; and the program, and writes
-\ the annotations that bta.py PROGRAM POINTS --enc writes, byte for byte:
-\   (echo "READ CALLEE:2:3 ROW=S0/PUSH/POP/S-END PAIRS=1 ;"; cat toys.fs) | ivm run bta.iv > ann.txt
+\ the annotations that bta.py PROGRAM POINTS --enc writes, byte for byte on the programs both take (README.md says which
+\ only one takes). To build it, and to run it on rung 3's row toy:
+\   ivm run --no-stats ../../boot/tsk.iv < bta.fs > bta.iv
+\   (echo "READ CALLEE:2:3 ROW=S0/PUSH/POP/S-END PAIRS=1 ;"; cat ../rung3/two/toys.fs) | ivm run --no-stats bta.iv > ann.txt
 \ The points are bta.py's, with spaces for commas: WORD, WORD:i:j, ROW=a/b/c/d and PAIRS=1. CALLER>WORD and deeper
-\ pairs are not known here: they are taken for names of memo points, and refused as not defined.
+\ pairs are not known here: they are taken for names of words, and refused as not defined.
 \ A program it refuses gives only lines that start with // error: from tsk.fs's check (underflow, arms of
 \ different depths, an unknown word), from START, or from the analysis (.ERR).
 \
@@ -319,8 +321,8 @@ DEFER DFS ( X -- codes f )
   DUP 7 = IF DROP DROP NIL 0
   ELSE 2DUP SWAP UNPAIR ROT PAIR PAIR DFS
     IF -ROT DROP DROP 1 ELSE DROP 1 + DEEPEN THEN THEN ;
-\ With PAIR if a pair must be built, or if the goal, trimmed, has 4 different labels: something must be
-\ done to the lowest, with at most two over it, and then the others are lost.
+\ With PAIR if a pair must be built, or if the goal, trimmed, has 4 different labels or more: something must be
+\ done to the lowest, with at most two over it, so one is lost. (The labels of the start are all different.)
 : ANYP ( l -- f ) NIL? IF DROP 0 ELSE UNCONS SWAP UNPAIR DROP PT = IF DROP 1 ELSE ANYP THEN THEN ;
 : DISTINCT ( l -- n ) NIL? IF DROP 0 ELSE UNCONS SWAP OVER SWAP XHAS 0= SWAP DISTINCT + THEN ;
 : OPS ( goal -- ps )
@@ -718,7 +720,7 @@ DEFER CALLS ( S items -- S f )
 : ID1 ( dict name -- dict x bad )
   58 SWAP SPLITC WIDTHS-OF PAIR SWAP OVER UNPAIR DROP OVER FIND
   IF ID-OF ROT UNPAIR NIP PAIR 0
-  ELSE DROP SWAP UNPAIR DROP ." // error: the memo point `" .STR ." ` is not defined" NL 0 1 THEN ;
+  ELSE DROP SWAP UNPAIR DROP ." // error: `" .STR ." `, among the points, is not defined" NL 0 1 THEN ;
 : IDS ( dict names -- dict ids bad )
   NIL? IF 0 ELSE UNCONS -ROT ID1 PAIR -ROT SWAP IDS PAIR ROT UNPAIR ROT UNPAIR ROT OR -ROT CONS SWAP THEN ;
 : S-SKEY ( -- l ) 83 75 69 89 S4 ;
