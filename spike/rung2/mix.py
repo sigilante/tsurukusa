@@ -1101,8 +1101,8 @@ class Mix:
             self.changed = False
             self.saw_bottom = False
             self.defs = {}
-            self.wanted = {root: None}      # a dict for its order: names are numbered in it, and
-                                            # a set's order would change with the hash seed
+            self.wanted = {root: None}      # a dict, not a set: name_of numbers new words in
+                                            # its order, and a set's changes with the hash seed
             try:
                 done = set()
                 while True:

@@ -1,10 +1,13 @@
-\ tl.fs: the offline inner in L0 (rung 3, steps 6 and 7; OFFLINE.md). tlmix.py's algorithm, in the
+\ tl.fs: the offline inner in L0 (rung 3, steps 6 to 8; OFFLINE.md). tlmix.py's algorithm, in the
 \ part of L0 an online outer can fold: it follows bta.py's annotations, and decides nothing
 \ from the values it computes except at the subject's static IFs and in the memo table's
 \ lookup (and the driver's Trick, which only finds which static variant a pending word is).
 \ An unfolded callee sees only its inputs (HIDE, UNHIDE), so an outer mix's keys hold one
 \ frame at a time; the abstract stack is two lists, tags and values, so an outer division can
 \ keep the tags static and the values dynamic (both for self-application; OFFLINE.md).
+\
+\ It differs from tlmix.py in one refusal: SKEY under a dynamic IF is always error 4 here, where
+\ tlmix.py lets both arms read the same input.
 \
 \ Input: bta.py's encoding of the annotated subject (bta.py PROGRAM SPEC --enc: numbers, N C
 \ P, then ;; the item codes are in encode()'s docstring), then the subject's own
@@ -25,7 +28,7 @@
 \   2 the memo table (a list of ( hash . ( ( vid . svals ) . rid ) ))
 \   3 the pending entries (a list of ( ( vid . svals ) . rid ))
 \   4 the next rid
-\   5 the error: 0 none, 1 unused, 2 a static pair used as a number, 3 UNPAIR of a static
+\   5 the error (the last, if several): 0 none, 1 unused, 2 a static pair used as a number, 3 UNPAIR of a static
 \     number, 4 SKEY under a dynamic IF or in a residual word, 5 the arms of a dynamic IF
 \     disagree on a static value, 6 a pending word not among the memo variants
 \   6 nonzero where static input may not be read: the depth of dynamic IFs, plus 1 inside a
@@ -60,7 +63,7 @@
   DUP 0= IF DROP SWAP UNPAIR NIP PAIR
   ELSE PAIR SWAP UNPAIR ROT UNPAIR 1 - FLD! PAIR THEN ;
 : Z@ ( Z i -- Z v ) OVER SWAP FLD ;
-\ Take field i out, leaving 0: for a field about to be replaced. Z@ would copy it, and where
+\ Take field i out, leaving 0: for a field the caller then replaces with FLD!. Z@ would copy it, and where
 \ the field is dynamic to an outer mix the generated compiler would make that copy too.
 : Z> ( Z i -- Z v )
   DUP 0= IF DROP UNPAIR 0 SWAP PAIR SWAP ELSE 1 - SWAP UNPAIR ROT Z> -ROT PAIR SWAP THEN ;
@@ -185,12 +188,13 @@
 \ ---- The memo table ----
 \ The static values among a list of entries.
 : SVALS ( l -- l ) NIL? IF ELSE UNCONS SVALS SWAP UNPAIR SWAP IF DROP ELSE SWAP CONS THEN THEN ;
-\ A hash of a static value, or of a list of them, added to h.
+\ A hash of a static value, or of a list of them, carried on from h (mod 2^32).
 : SVH ( h sv -- h ) UNPAIR SWAP IF UNPAIR -ROT SVH SWAP SVH 31 * 7 + ELSE SWAP 31 * + 1 + THEN ;
 : SVSH ( h l -- h ) NIL? IF DROP ELSE UNCONS -ROT SVH SWAP SVSH THEN ;
 \ The table's entries are e = ( hash . ( key . rid ) ); hk is ( hash . key ). Every key holds
-\ what its word's static inputs hold (for an interpreter, the whole program), so a lookup copies
-\ neither the table nor the key, and compares keys only where the hashes agree.
+\ what its word's static inputs hold (for an interpreter, the whole program), so a lookup
+\ does not copy the table, copies the key only to hash it and to compare it, and compares it only
+\ where the hashes agree. KEY= decides. MLOOK gives the table back as it was.
 : SAMEH ( hk e -- hk e f )
   SWAP UNPAIR SWAP DUP ROT PAIR ROT UNPAIR SWAP DUP ROT PAIR
   ROT SWAP PAIR -ROT = SWAP UNPAIR ROT ;

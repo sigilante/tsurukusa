@@ -1,5 +1,5 @@
 #!/bin/sh
-# Step 7 (OFFLINE.md), rung 3's own test: tsk.fs's interpreter (tski.fs, made by mktski.py) as
+# Steps 7 and 8 (OFFLINE.md), rung 3's own test: tsk.fs's interpreter (tski.fs, made by mktski.py) as
 # the subject, and the generated compiler beside tsk.
 #   ./check6.sh py       tlmix.py's first projections: each residual runs as tsk's direct compile
 #                        of the same source, with the work of both summed
@@ -13,10 +13,12 @@
 #                        so it runs as py found), and its work beside tsk's (run py, second first)
 # The programs: rung 2's cases (reading n), its review programs (progs/), and tests/*.fs; the
 # err_* tests, which tsk refuses, must print what tski.fs prints. ONLY=regex picks some (l0 takes
-# 1 to 30G interactions a program, so pick; second took 31 minutes on 2026-12-07, py 2, comp 2).
+# 1 to 30G interactions a program, so pick; second took 31 to 38 minutes, py 2, comp 2).
 # "Is tlmix.py's" (l0, comp): the same definitions, with the same numbers, once each residual word
 # NAME-n is renamed Xn; the order of the definitions is not compared. second runs mix.py with
 # MIX_DIV_GO_ON=1 (GO_ON= turns it off) and MIX_DEEP=200000.
+# comp and selfc test the compiler second last made: after a change to tl.fs, bta.py, mktski.py or
+# mix.py, run second again first.
 # Needs IVM (the ivm binary), gtimeout (GNU timeout) and memcap (caps a job's memory; MEMCAP= for
 # none).
 set -u; mode=${1:-py}
@@ -119,7 +121,7 @@ selfc)
   "$IVM" run --no-stats $T < $O/selfc.fs > $O/selfc.iv
   "$IVM" run $O/selfc.iv < ../../../tsk.fs > $O/selfc-a.iv 2> $O/a.st
   "$IVM" run $T < ../../../tsk.fs > $O/self-b.iv 2> $O/b.st
-  cmp $O/selfc-a.iv $O/self-b.iv || exit 1
+  [ -s $O/selfc-a.iv ] && cmp $O/selfc-a.iv $O/self-b.iv || exit 1
   echo "selfc: the compiler on tsk.fs writes what tlmix.py writes, in $(tot $O/selfc.st) interactions; that tsk writes tsk's net for tsk.fs in $(tot $O/a.st), tsk $(tot $O/b.st)";;
 *) echo "usage: check6.sh py|l0|second|comp|self|selfc"; exit 2;;
 esac

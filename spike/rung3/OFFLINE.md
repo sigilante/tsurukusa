@@ -689,19 +689,19 @@ Measured first: memo points by call site (bta.py: CALLER>WORD) instead of by wor
 ## Step 8 log: the generated compiler's cost
 
 - 2026-12-08 (branch rung3e). Neal: "Proceed on the compiler speed investigation." Measured first, with
-  made-up programs (n words `: Wi ( n -- n ) DUP i + SWAP DROP ;`, and a MAIN that calls all of
-  them or none; one word with a body of 4n `1 +`s; n DEFERs). Step 7's suspicion, the memo lookup, was half of it:
+  made-up programs (`two/cost.sh`: n words `: Wi ( n -- n ) DUP i + SWAP DROP ;`, and a MAIN that calls all of
+  them or none; one word with a body of 4n `1 +`s; n DEFERs). Step 7's suspicion, the memo lookup, was one of two causes:
   - With every word called instead of none, the compiler took 4.0M, 15.1M, 71.9M and 404M more
-    interactions for 5, 10, 20 and 40 words: on the way to cubic (n lookups, n entries, each key the
+    interactions for 5, 10, 20 and 40 words: between quadratic and cubic (n lookups, n entries, each key the
     whole program).
-  - With nothing called, one long body cost the interpreter linear work and the compiler quadratic
+  - With nothing called, one long body cost the interpreter linear work and the compiler nearly quadratic
     (9.7M, 22.7M, 61.3M, 188M as n doubles from 10), all of the excess Copy, Commute and Erase.
 - The cause of the second, in tl.fs: `i Z@ ... i FLD!` reads a field of the state by copying the state
   and then overwrites it. A field dynamic to the outer mix is destructured while the old one is still
   live, so the residual copies it (the value stack, the code, the memo table, the pending list) and
-  later drops the copy, at almost every step. Now `Z>` takes a field out, leaving 0.
+  later drops the copy. (That program calls no word, so the memo table has no part in it.) Now `Z>` takes a field out, leaving 0.
 - The memo table's entries carry a hash of the key (over every static value in it). A lookup walks
-  the table without copying it or the key, and compares keys only where the hashes agree; a hit
+  the table without copying it, and copies and compares the key only where the hashes agree; a hit
   is still decided by the full comparison, so a collision costs time and cannot give a wrong answer.
 - Results, the same residuals throughout:
 
@@ -713,7 +713,8 @@ Measured first: memo points by call site (bta.py: CALLER>WORD) instead of by wor
   | the same, 40 called words | 473.5M | 42.3M |
   | the same, one body of 320 `1 +`s | 188.2M | 35.3M, linear |
 
-- Making the compiler of tsk.fs's interpreter: 2251 s, 16 passes, 285 keys (step 7: 1837 s, 282); it is still 4.1 MB.
+- Making the compiler of tsk.fs's interpreter: 2251 s, 16 passes, 285 keys (step 7: 1837 s, 282; why it is
+  slower was not looked into); it is still 4.1 MB.
 - The generated compiler on tsk.fs itself, which step 7 could not show (`check6.sh selfc`): 4.36G
   interactions, 36 times tsk's 120.9M for the same source, in 90 s and 1.6 GB; its output is the
   definitions tlmix.py makes.
@@ -723,8 +724,16 @@ Measured first: memo points by call site (bta.py: CALLER>WORD) instead of by wor
   it. Not attempted here; the place to look is mix.py's placement, not tl.fs.
 - mix.py's word numbering no longer depends on the hash seed: the words wanted by a pass are kept in
   the order they were met (a dict, where it was a set).
-- Checks after both changes: check1 24/24; check2 28/28; check3 14/14, 52/52; check5 28/28; check4 nc 10/10, 60/60
-  (4.1M interactions, step 6: 15.4M) and full 8/8, 28/28 (9.3M, step 6: 72.2M); check6 py 198/198, comp 63/63,
-  and selfc, whose tsk writes tsk's net for tsk.fs in tsk's 120,887,277 interactions. check4 row and
-  check6 second and comp ran before the numbering change. Rung 2's run.sh with PYTHONHASHSEED 0 and
-  1: 178 ok and 0 FAIL in each, the 63 residuals byte for byte the same.
+- Checks with the final tl.fs and mix.py: check1 24/24; check2 28/28; check3 14/14, 52/52; check5 28/28; check4 nc
+  10/10, 60/60 (4.1M interactions, step 6: 15.4M) and full 8/8, 28/28 (9.3M, step 6: 72.2M); check6 py
+  198/198. check4 row (11/11, 46/46) and check6 second ran before the numbering change, so the
+  compiler that comp (63/63) and selfc tested was made by the mix.py before it. selfc's tsk
+  writes tsk's net for tsk.fs in tsk's 120,887,277 interactions.
+- Hash seeds (PYTHONHASHSEED): rung 2's run.sh with 0 and 1, 178 ok and 0 FAIL in each, its 63
+  residuals byte for byte the same; the row toy's compiler (MIX_DIV_GO_ON=1) with 0, 1 and 2, by hand, byte
+  for byte the same. Not tried: the compiler of tsk.fs's interpreter under two seeds.
+- Reviewed by the Gnome and the Angel: no wrong residual. The Gnome made two keys with one hash, which
+  stayed apart and were each found again; put garbage for the 0 that Z> leaves, which changed
+  nothing, on error paths too; and compared 12 random programs through the generated compiler and 8 through
+  tl.fs. Fixed: wording, the missing script (cost.sh), a warning in check6.sh that comp and selfc
+  test the compiler last made. Noted in tl.fs: it refuses SKEY under a dynamic IF where tlmix.py may not.
