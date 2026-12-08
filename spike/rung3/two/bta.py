@@ -511,7 +511,7 @@ def encode(variants, entry='MAIN'):
     """The annotations as text for tl.fs: numbers, N (nil), C (cons) and P (pair), postfix,
     ending with ;. The program is ( variants . memos ): the list of variants, the entry
     first, and the list of ( vid . variant ) for the memo variants (the driver's Trick runs
-    over it). A variant is the record ( nin . ( sig . ( nout . ( memo . ( body . ( endplan .
+    over it). A call's vid is the callee's place in the list. A variant is the record ( nin . ( sig . ( nout . ( memo . ( body . ( endplan .
     ( nind . ( hout . ( wi . ( wo . 0 ) ) ) ) ) ) ) ) ) ): nin entries in, sig their binding
     times bottom first (0 S, 1 D or R), nout entries out; for a residual word's header, nind
     and hout, the D slots in and out, and, if it takes the row, wi and wo, 1 + the positions of
@@ -525,7 +525,17 @@ def encode(variants, entry='MAIN'):
       ( 7 . ( flag . ( ( then . else ) . ( tplan . eplan ) ) ) ) IF
       ( 8 . ( ( plan . codes ) . ( k . nout ) ) ) plan, k entries off, codes, nout dynamic ones on
       ( 9 . ( ( k . js ) . codes ) ) the top k entries become those js from the top, deepest first"""
-    names = [entry] + sorted(n for n in variants if n != entry)
+    names = [entry]          # numbered as they are met, variant by variant
+
+    def meet(items):
+        for it in items:
+            if it[0] == 'call' and it[1] not in names:
+                names.append(it[1])
+            elif it[0] == 'if':
+                meet(it[2])
+                meet(it[3])
+    for n in names:
+        meet(variants[n].items)
     vid = {n: i for i, n in enumerate(names)}
     out = []
 
