@@ -261,7 +261,8 @@ DEFER CK ( K items -- K )
 : IT+ ( G -- G ) 2 Z@ 1 + 2 FLD! ;
 : L{ ( G -- n G ) 2 Z@ SWAP 0 2 FLD! ;
 : }L ( n G -- G ) 2 Z@ END, SWAP 2 FLD! ;
-: ERR ( G e -- G ) 7 FLD! ;
+\ The first error is kept; later ones may only follow from it.
+: ERR ( G e -- G ) SWAP 7 Z@ IF NIP ELSE SWAP 7 FLD! THEN ;
 
 \ ---- Residual shuffles: the shortest code from one list of labels to another (top first) ----
 : L-DUP ( l -- l ) UNCONS OVER SWAP CONS CONS ;
@@ -468,7 +469,7 @@ DEFER WALK ( G st items -- G st r )
   NIL? IF DROP DROP
   ELSE UNCONS -ROT PAIR ROT SWAP DUP -ROT MEMO1, SWAP UNPAIR DROP 1 + ROT MEMOS, THEN ;
 : ANNOTATE ( G -- G )
-  1 1 FLD! 0 ERR DRIVE, 5 Z@ END, 0 2 FLD! 9 Z@ REV UNCONS NIP 1 SWAP MEMOS, 2 Z@ END, P, ;
+  1 1 FLD! 0 7 FLD! DRIVE, 5 Z@ END, 0 2 FLD! 9 Z@ REV UNCONS NIP 1 SWAP MEMOS, 2 Z@ END, P, ;
 
 \ ---- The program, its calls resolved ----
 \ ( 2 . id ) becomes ( 2 . ( 2 * id + memo . ( ins . outs ) ) ), or ( 5 . 0 ) for SKEY.
@@ -512,13 +513,24 @@ DEFER RES ( X items -- X items )
     IF ID-OF NIP 0 ELSE DROP ." // error: the memo point `" .STR ." ` is not defined" NL 0 1 THEN
     PAIR -ROT SWAP IDS PAIR ROT UNPAIR ROT UNPAIR ROT OR -ROT CONS SWAP THEN ;
 : S-SKEY ( -- l ) 83 75 69 89 S4 ;
+: IN-OUT ( e -- ins outs ) ENT-NIO ROT DROP ;
+\ The analysis takes SKEY to push one value; the residual MAIN is ( -- ).
+: SKEY-OK ( dict -- dict f )
+  DUP S-SKEY SWAP FIND IF IN-OUT 1 = SWAP 0= * ELSE DROP 1 THEN
+  DUP IF ELSE ." // error: SKEY is not ( -- c )" NL THEN ;
+: MAIN-OK ( dict -- dict f )
+  DUP S-MAIN SWAP FIND IF IN-OUT + 0= ELSE DROP 0 THEN
+  DUP IF ELSE ." // error: there is no MAIN ( -- )" NL THEN ;
 : START ( names defs dict -- )
-  ROT IDS
+  ROT IDS PAIR SWAP SKEY-OK SWAP MAIN-OK ROT * ROT UNPAIR ROT 0= OR
   IF DROP DROP DROP
   ELSE SWAP DUP S-SKEY SWAP FIND IF ID-OF ELSE DROP 4294967295 THEN
-    ROT SWAP PAIR SWAP S-MAIN SWAP FIND
-    IF ID-OF ANALYZE ELSE DROP DROP DROP ." // error: no MAIN" NL THEN
+    ROT SWAP PAIR SWAP S-MAIN SWAP FIND DROP ID-OF
+    2DUP SWAP UNPAIR DROP SWAP HAS
+    IF DROP DROP DROP ." // error: MAIN cannot be a memo point" NL ELSE ANALYZE THEN
   THEN ;
 : NAMES ( l -- l ) NEXT NIL? IF DROP ELSE S-SEMI TOK= IF DROP ELSE SWAP CONS NAMES THEN THEN ;
 : MAIN ( -- )
-  NIL NAMES 0 NIL 0 0 NIL PAIR PTOP NIP UNPAIR NIP ROT IF DROP DROP DROP ELSE START THEN ;
+  NIL NAMES 0 NIL 0 0 NIL PAIR PTOP NIP UNPAIR NIP ROT
+  DUP 1 = IF ." // error: RUN in the program" NL THEN
+  IF DROP DROP DROP ELSE START THEN ;

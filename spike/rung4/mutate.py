@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""mutate.py: can check.sh's small subjects see a wrong mix.fs? Forces each IF of mix.fs to each side in turn
-and runs the result on cases/ until an output differs from mix.fs's own; then, if none does, on the row toy's
-fib (rung 3's out/s7, as check.sh first). Prints the mutants that only the toy sees, and those nothing sees.
-Run check.sh small first. Needs IVM; three ivm at a time, 256 MB each; about 90 seconds."""
+"""mutate.py [mix|bta]: can check.sh's small subjects see a wrong mix.fs, or a wrong bta.fs? Forces each IF (of
+bta.fs, each after its parser, which is tsk.fs's) to each side in turn and runs the result on the subjects until an
+output differs from the right one: for mix.fs, cases/; for bta.fs, the cases without PAIRS and refused/. If none does,
+on a large one: the row toy's fib (rung 3's out/s7, as check.sh first), or, for bta.fs, mix.fs. Prints the mutants that
+only the large one sees, and those nothing sees. Run check.sh small (or bta) first. Needs IVM; three ivm at a time,
+256 MB each; about 90 seconds for mix.fs."""
 import glob
 import os
 import re
@@ -26,17 +28,29 @@ def run(net, data, cap=5):
         return 'stopped', b''
 
 
-src, at, pos = open('mix.fs').read(), [], 0
+WHAT = (sys.argv[1:] or ['mix'])[0]
+src, at, pos = open(WHAT + '.fs').read(), [], 0
+first = src.index('= The analysis =') if WHAT == 'bta' else 0
 for line in src.splitlines(True):
-    if not line.startswith('\\'):
+    if pos > first and not line.startswith('\\'):
         at += [pos + m.start() for m in re.finditer(r'(?<!\S)IF(?!\S)', line)]
     pos += len(line)
-names = [os.path.basename(f)[:-3] for f in sorted(glob.glob('cases/*.fs'))]
-cases = [(read(f'out/s-{c}.all'), (0, read(f'out/s-{c}.mix'))) for c in names]
-toy = read(TOY + 'ann.txt') + read(TOY + 'fib.txt'), (0, read(TOY + 'l-fib.fs'))
+if WHAT == 'mix':
+    names = [os.path.basename(f)[:-3] for f in sorted(glob.glob('cases/*.fs'))]
+    cases = [(read(f'out/s-{c}.all'), (0, read(f'out/s-{c}.mix'))) for c in names]
+    toy, LARGE = (read(TOY + 'ann.txt') + read(TOY + 'fib.txt'), (0, read(TOY + 'l-fib.fs'))), 'the toy only'
+else:       # the right outputs are bta.fs's own, which check.sh bta has compared
+    cases, LARGE = [], 'mix.fs only'
+    for f in sorted(glob.glob('refused/*.fs') + glob.glob('cases/*.fs')):
+        spec = ''.join(re.findall(r'^\\ spec: (.*)', open(f).read(), re.M))
+        if 'PAIRS' not in spec:
+            data = (spec.replace(',', ' ') + ' ;\n').encode() + read(f)
+            cases.append((data, run('out/bta.iv', data, 60)))
+    spec = re.search(r'^SPEC=(\S+)', open('check.sh').read(), re.M).group(1)
+    toy = ((spec.replace(',', ' ') + ' ;\n').encode() + read('mix.fs'), (0, read('out/bta-mix.txt')))
 for data, want in cases + [toy]:
-    if run('out/mix.iv', data, 60) != want:
-        sys.exit('mutate: mix.fs itself differs: run check.sh small')
+    if run(f'out/{WHAT}.iv', data, 60) != want:
+        sys.exit(f'mutate: {WHAT}.fs itself differs: run check.sh')
 
 
 def seen(m):
@@ -46,7 +60,7 @@ def seen(m):
     if rc or not out or out.startswith(b'//'):
         sys.exit(f'mutate: the mutant at {p} does not compile')
     open(net, 'wb').write(out)
-    by = 'cases' if any(run(net, d) != w for d, w in cases) else 'the toy only' if run(net, toy[0], 60) != toy[1] else 'nothing'
+    by = 'cases' if any(run(net, d) != w for d, w in cases) else LARGE if run(net, toy[0], 60) != toy[1] else 'nothing'
     os.remove(net)
     return by
 

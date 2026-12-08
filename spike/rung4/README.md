@@ -68,25 +68,36 @@ The compiler of `tsk.fs`'s interpreter beside rung 3's, which `mix.py` made in 7
 from them `cog1` writes itself. So, given the nets of `bta.fs` and `cog1`, the step from `mix.fs`'s source to `cog1` has no Python in it.
 Python still makes the first `cog1` (the chain above), and `check.sh bta`, which needs `check.sh cogen`'s output, compares with `bta.py`.
 
-- The parser and the effect check are `tsk.fs`'s.
+- The parser and the effect check are `tsk.fs`'s, so `bta.fs` refuses what `tsk` refuses, also in words that are never called: a word used before
+  its definition or DEFER, a missing SKEY. `bta.py` looks only at what MAIN reaches, and takes such programs. What `tsk` lets pass (a `."` or an IF that is not closed, a second `--` in
+  an effect), `bta.fs` does too.
+- Both refuse a MAIN that is not `( -- )` or is a memo point, a SKEY that is not `( -- c )`, and a call of a word that never returns, even in an arm
+  that a constant flag rules out.
+- A word may have at most 8 inputs and 8 outputs (`refused/limit-inputs.fs`); `bta.py` has no such limit.
 - The table has an entry for each (word, signature). A signature is one number, so an entry is cheap to copy. Every variant is walked in turn until nothing changes.
+  That is slow on long chains of calls: 160 words, each calling the one before, take 736M interactions, 320 take 5.5G (about the cube).
 - The shuffles are found depth first with a growing bound, which needs no set of states seen and finds the same code as `bta.py`'s
   breadth-first search. It stops at 6 steps and does not use PAIR, so it refuses some programs `bta.py` takes: `refused/limit-lift.fs`, where an IF's arm
   must make dynamic a static value that lies under three dynamic ones, and its own source, if no memo points are given.
 - Variants are numbered as they are met, now in `bta.py` too. (They were sorted by name.) That changed `cog1`'s size from 552,318 to 552,336 bytes.
 
-On 739 random programs of the earlier review (not in the repository), with any `PAIRS` dropped, 623 gave the same annotations; 113 underflow the stack, and `bta.fs` refuses them as
-`tsk` does, where `bta.py` took them; 3 needed such a lift. Writing it also showed that `bta.py` dropped an IF's arm that never returns, without a word, and so changed what the program did. `bta.py` now refuses such arms, and stack underflow.
+On 1,190 programs of two reviews, most of them random (not in the repository), with any `PAIRS` dropped: 978 gave the same annotations; both refuse 115; `bta.fs` alone refuses
+59 that need a shuffle with PAIR or of more than 10 steps, 31 that underflow in a word MAIN does not reach (without those words, the annotations are the same) and 2 with a word used before its definition; it alone takes 5
+with malformed text or memo points. No program got two different annotations. Writing it also showed that `bta.py` dropped an IF's arm that never returns, without a word, and so changed what the program did. `bta.py` now refuses such arms, and stack underflow.
 
 ## What the tests can see
 
-The toy, the 63 programs and `tsk.fs` all passed with that wrong `mix.fs`. So `check.sh small` runs 16 small
+The toy, the 63 programs and `tsk.fs` all passed with that wrong `mix.fs`. So `check.sh small` runs 17 small
 subjects (`cases/`) by four routes: `mix.fs`, `tl.fs`, the compiler `cog1` makes, and, but for the 4 that must be
-refused, `tlmix.py`. It also runs 7 of the residuals beside their subjects. `mutate.py` measures what they see: it forces each IF of
+refused, `tlmix.py`. It also runs 8 of the residuals beside their subjects. `mutate.py` measures what they see: it forces each IF of
 `mix.fs` to each side, 208 mutants. The cases see 199, and the toy one more (a row's width). Nothing sees the other 8.
 By reading, they cannot change an output: three only cost more (an entry copied that could be moved, twice; memo keys
 compared without their hashes), one weakens the hash, one runs an empty plan, and three are cases that do not arise (lists of static values of different
 lengths, two variants with one hash and the same values, a memo variant that is not in the program). Other kinds of mistake were not tried this way.
+
+`mutate.py bta` does the same to the analysis part of `bta.fs`, 210 mutants, with the cases without PAIRS, `refused/` and `mix.fs`. They see 193. Of the other 17,
+10 are in the shuffle search (what it trims first, its limit of 7 values), where the review's random programs saw nothing either; 3 concern arms not yet known to return, before the
+last round; 2 only cost more; one changes which of two errors is printed; one needs an input with no `;` at all. That none of them can change an annotation is not proved.
 
 The review also compared `mix.fs` with `tl.fs` on about 900 random programs, and generated compilers with `mix.fs` on
 some of them and on three small interpreters. All agreed, but for ill-typed programs (below).

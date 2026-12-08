@@ -51,7 +51,8 @@ must be built.
     ('call', vname, memo)
     ('if', flag, then, else, tplan, eplan)   each arm's plan makes its end agree with the join
 
-Refusals (exit with "bta: ..."): a SPEC that names an undefined word; IF arms that leave different depths, or of which only one has
+Refusals (exit with "bta: ..."): a SPEC that names an undefined word, or the
+entry as a memo point; an entry that is not ( -- ), a SKEY that is not ( -- c ); IF arms that leave different depths, or of which only one has
 the row; a word that leaves more or fewer items than its effect declares; a word that never
 returns, or a call of one; a call of a word with no definition; a stack underflow; misuse of the row; more than 4 slots held over the row (a growing h); an unknown
 primitive or item; a shuffle the search does not find.
@@ -205,6 +206,12 @@ class BTA:
         for w in [*self.memo, *self.row, *(w for p in self.pairs for w in p)]:
             if w not in words:
                 refuse(f'SPEC names {w}, which the program does not define')
+        if entry not in words or words[entry].ins or words[entry].outs:
+            refuse(f'there is no {entry} ( -- )')
+        if 'SKEY' in words and (words['SKEY'].ins, words['SKEY'].outs) != (0, 1):
+            refuse('SKEY is not ( -- c )')
+        if entry in self.memo or any(w == entry for _, w in self.pairs):
+            refuse(f'{entry} cannot be a memo point')
         self.rowwords = self.reach_row()
         self.out = {}        # (word, sig, memo, h) -> output signature (None: not known yet)
         self.keyof = {}
@@ -233,6 +240,8 @@ class BTA:
 
     def name(self, key):
         w, sig, memo, h = key
+        if w == self.entry and not memo:     # the entry itself has the bare name
+            w += '~'
         return w + ('!' if memo else '') + ('~' + ''.join(map(show, sig)) if sig else '') + (f'^{h}' if h else '')
 
     def route(self, start, goal):
@@ -489,7 +498,7 @@ class BTA:
         while todo:
             key = todo.pop()
             w, sig, memo, h = key
-            n = self.entry if w == self.entry else self.name(key)
+            n = self.entry if key == (self.entry, (), True, 0) else self.name(key)
             if n in res:
                 continue
             st, out, endplan = self.body(key)
