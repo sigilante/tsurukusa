@@ -41,6 +41,22 @@ discovery. It can fail: with one token of `cog1` changed, the output differs (`c
 that `cogen`'s compilers are right: a `mix.fs` that moved a pair's entry where it should copy it gave a `cogen` that reproduced
 itself and compilers that lost a value (found in review). Comparing outputs is what shows it, on the programs tried: the table and the next section.
 
+## The seed
+
+`cog1.fs` is `cog1`, kept in the repository as `boot/tsk.iv` is: generated, 552 KB of L0, not to be edited. With it nothing in the chain
+needs Python. `./build.sh` starts from `boot/tsk.iv`, the sources and `cog1.fs`, and takes 3 minutes and 650 MB; CI runs it:
+
+1. `bta.fs` annotates `mix.fs`, and from that `cog1.fs` writes itself, byte for byte;
+2. `bta.fs` annotates `tsk.fs`'s interpreter, and from that `cog1.fs` writes a compiler;
+3. the compiler makes a `tsk` from `tsk.fs`, and that `tsk` writes `boot/tsk.iv` from `tsk.fs`.
+
+After a change to `mix.fs`, `./build.sh seed` makes the new seed from the old one. If the old and the new `mix.fs` are right, that takes at most three steps:
+`mix(mix, mix')`, `mix(mix', mix')`, `mix'(mix', mix')`. It was tried with a `mix.fs` that names its words `Y1`, `Y2`, ...: three steps, and the result was,
+byte for byte, the `cog1` that Python makes from that `mix.fs`. A wrong `mix.fs` can give a seed that writes itself too, so `./check.sh all` comes after. A change to the form of the annotations, which the old seed could not read, would need Python or a step between.
+
+That a seed writes itself does not show that it came from `mix.fs`: a seed with a fault that it passes on would do so too. `./check.sh cogen` makes `cog1` from `mix.fs` with
+Python, without the seed, and compares. CI does not run that. So Python is needed to audit the seed, not to build from it.
+
 ## Results (2026-12-09)
 
 `./check.sh all` reruns these in about 9 minutes, against rung 3's outputs, which take about 85 minutes to make
@@ -73,9 +89,9 @@ The compiler of `tsk.fs`'s interpreter beside rung 3's, which `mix.py` made in 7
 | `tsk.fs`'s interpreter (`tski.fs`) | 317M |
 | `bta.fs` itself, with no memo points | 4.95G |
 
-So, given the nets of `bta.fs` and `cog1`, there is no Python between `mix.fs`'s source and `cog1`, nor between the interpreter's source and its
-compiler: `check.sh toy` and `tsk` start from `bta.fs`'s annotations. Python still makes the first `cog1` (the chain above), the program
-texts the compilers read, and the annotations `check.sh bta` compares with.
+So there is no Python between `mix.fs`'s source and `cog1`, nor between the interpreter's source and its compiler ("The seed", above);
+`check.sh toy` and `tsk` start from `bta.fs`'s annotations too. Python still makes what the checks compare with, and the program texts the toy's compiler
+reads. (The compiler of `tsk.fs`'s interpreter reads the source itself, with `RUN` after it.) `tski.fs` is in the repository, but `mktski.py` made it from `tsk.fs`.
 
 - The parser and the effect check are `tsk.fs`'s, so `bta.fs` refuses what `tsk` refuses, also in words that are never called: a word used before
   its definition or DEFER, a use of SKEY where it is not defined. `bta.py` looks only at what MAIN reaches, and takes such programs. What `tsk` lets pass (a `."` or an IF that is not closed, a second `--` in
