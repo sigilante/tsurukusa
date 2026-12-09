@@ -83,13 +83,17 @@ them, and nothing in the loop.
 The compiled programs are plain L0, so they can leave the IVM. `joy/l0joy.py` translates one to Joy for
 [SKIlark](https://github.com/sigilante/SKIlark), which reduces Joy to SK combinators. The words become a table of
 quotations, kept on top of the stack: each operation runs beneath it with `dip`, and a call is `dup k at i`. Recursion
-of any kind therefore needs no recursive definition. Numbers are kept below 2^32 as in L0. `=` and `<` give 1 or 0,
-and `IF` tests for a value other than 0. `KEY` is `get`, which reads the input as decimal character codes, and `EMIT`
-is `putch`. The translator does not handle `/MOD`, which no compiled program here uses.
+of any kind therefore needs no recursive definition. The results of `+`, `-` and `*` are reduced mod 2^32, as in L0.
+`=` and `<` give 1 or 0, and `IF` (`swap 0 != [..] [..] branch`, the table kept on top) tests for a value other
+than 0. `KEY` is `get`, which reads the input as decimal character codes, and `EMIT` is `putch`, which keeps only 8
+bits. The translator knows only those words, `DUP DROP SWAP OVER ROT PAIR UNPAIR`, numbers, `IF`, and the program's
+own words; anything else (`/MOD`, which no compiled program here uses) is refused.
 
 `joy/check.sh [tm-first0 ...]` translates each case's compiled program, which `go.sh` left in `out/`, runs it on
-SKIlark (interpreted, unfuelled) and compares its output with the case's `want:`. It is slow (minutes per case), needs
-a SKIlark checkout (`SKILARK`, default `~/Code/ski/SKIlark`), and is not in CI. On 2026-12-10, every Turing machine
+SKIlark (interpreted, unfuelled) on the case's dynamic input, and compares its whole output with the case's `want:`;
+SKIlark's final stack must be empty, as an error shows there. It is slow (minutes per case) and not in CI. It needs a
+SKIlark checkout (`SKILARK`, default `~/Code/ski/SKIlark`); `RUNCAP` (default 1800 s), `MEMCAP` and `TIMEOUT` are as
+in its header. On 2026-12-10, every Turing machine
 case and two WHILE cases printed their `want:` on SKIlark:
 
 | case | SKIlark steps |
