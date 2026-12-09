@@ -4,7 +4,7 @@
     bta.py PROGRAM.fs SPEC > annotated.txt      (a readable dump, for checking)
     bta.py PROGRAM.fs SPEC --enc > ann.txt      (the annotations for tl.fs)
 
-SPEC is a comma-separated list:
+SPEC is a list, separated by spaces if it has any (a word's name may have a comma in it), else by commas:
   WORD             a memo point: WORD becomes a residual word wherever it is called
   CALLER>WORD      a memo point at that call site only (WORD is unfolded elsewhere)
   WORD:i:j         a memo point that takes a row; its static arguments i and j (0 = the
@@ -56,7 +56,7 @@ entry as a memo point; an entry that is not ( -- ), a SKEY that is not ( -- c );
 those above; the row used as a value; IF arms that leave different depths, or of which only one has
 the row; a word that leaves more or fewer items than its effect declares; a word that never
 returns, or a call of one; a call of a word with no definition; a stack underflow; misuse of the row; more than 4 slots held over the row (a growing h); an unknown
-primitive or item; a shuffle the search does not find.
+primitive or item; a shuffle the search does not find; a loop of unfolded calls that no static IF can end (endless()).
 """
 import os
 import sys
@@ -524,7 +524,7 @@ class BTA:
             if memo and 'R' in flats(sig):
                 if w not in self.width:
                     refuse(f'{w} takes the row: say which arguments are its widths (WORD:i:j)')
-                if any(sig[i] != 'S' for i in self.width[w]):
+                if any(i >= len(sig) or sig[i] != 'S' for i in self.width[w]):
                     refuse(f'the widths of {n} are not static')
                 wi, wo = (flats(sig[:i]).count('S') for i in self.width[w])
             res[n] = Variant(w, flats(sig), len(flats(self.out[key])), out, memo, endplan,
@@ -545,6 +545,54 @@ PCODE = {'DUP': 6, 'DROP': 7, 'SWAP': 8, 'OVER': 9, 'ROT': 10, '+': 11, '-': 12,
          '=': 14, '<': 15, '/MOD': 16, 'PAIR': 17, 'UNPAIR': 18, 'KEY': 19, 'EMIT': 20}
 
 
+def numbered(variants, entry='MAIN'):
+    """The names of the variants, as they are met, variant by variant."""
+    names = [entry]
+
+    def meet(items):
+        for it in items:
+            if it[0] == 'call' and it[1] not in names:
+                names.append(it[1])
+            elif it[0] == 'if':
+                meet(it[2])
+                meet(it[3])
+    for n in names:
+        meet(variants[n].items)
+    return names
+
+
+def endless(variants, entry='MAIN'):
+    """A word that is unfolded for ever once it is reached, or None. The specializer ends a body if it ends
+    each item; a memo point's call at once; an IF on a dynamic flag if it ends both arms, on a static one if
+    it can end either. The variants that are not in the least such set have a call that keeps them out;
+    from one to the next, these calls lead into a loop, and the word is on it. (A loop that a static
+    IF might end is not found.)"""
+    ends, names = set(), numbered(variants, entry)
+
+    def block(items):      # the call that keeps items from ending (the last such), or None
+        for it in reversed(items):
+            b = None
+            if it[0] == 'call' and not it[2] and it[1] not in ends:
+                b = it[1]
+            elif it[0] == 'if':
+                x, y = block(it[2]), block(it[3])
+                b = (x and y) if it[1] == 'S' else (y or x)
+            if b:
+                return b
+        return None
+    size = -1
+    while size != len(ends):
+        size = len(ends)
+        ends |= {n for n in names if n not in ends and not block(variants[n].items)}
+    left = [n for n in names if n not in ends]
+    if not left:
+        return None
+    n = left[0]
+    for _ in left:
+        n = block(variants[n].items)
+    return variants[n].word
+
+
 def encode(variants, entry='MAIN'):
     """The annotations as text for tl.fs: numbers, N (nil), C (cons) and P (pair), postfix,
     ending with ;. The program is ( variants . memos ): the list of variants, the entry
@@ -563,17 +611,7 @@ def encode(variants, entry='MAIN'):
       ( 7 . ( flag . ( ( then . else ) . ( tplan . eplan ) ) ) ) IF
       ( 8 . ( ( plan . codes ) . ( k . nout ) ) ) plan, k entries off, codes, nout dynamic ones on
       ( 9 . ( ( k . js ) . codes ) ) the top k entries become those js from the top, deepest first"""
-    names = [entry]          # numbered as they are met, variant by variant
-
-    def meet(items):
-        for it in items:
-            if it[0] == 'call' and it[1] not in names:
-                names.append(it[1])
-            elif it[0] == 'if':
-                meet(it[2])
-                meet(it[3])
-    for n in names:
-        meet(variants[n].items)
+    names = numbered(variants, entry)
     vid = {n: i for i, n in enumerate(names)}
     out = []
 
@@ -660,11 +698,19 @@ def encode(variants, entry='MAIN'):
 
 
 def analyze(src, memo, entry='MAIN'):
-    return BTA(parse(src), memo, entry).annotate()
+    variants = BTA(parse(src), memo, entry).annotate()
+    w = endless(variants, entry)
+    if w:
+        refuse(f'{w} would be unfolded for ever: no static IF ends the loop, and no word on it is a memo point')
+    return variants
+
+
+def points(s):
+    return s.split() if ' ' in s else s.split(',')
 
 
 def main():
-    prog, memo = sys.argv[1], sys.argv[2].split(',') if len(sys.argv) > 2 else []
+    prog, memo = sys.argv[1], points(sys.argv[2]) if len(sys.argv) > 2 else []
     if len(sys.argv) > 3 and sys.argv[3] == '--enc':
         print(encode(analyze(open(prog).read(), memo)))
         return

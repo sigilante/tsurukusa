@@ -430,9 +430,14 @@ DEFER DFS ( X -- codes f )
 : CALL, ( G ko v -- G ko v )
   PAIR SWAP 6 #, OVER UNPAIR NIP 1 - #, OVER UNPAIR DROP UNPAIR DROP UNPAIR DROP 2 /MOD DROP #,
   P, P, IT+ SWAP UNPAIR ;
+\ The calls and IFs of the variant being written, last first, for ENDLESS: an IF is its flag, the first arm, 2, the
+\ second arm and 3; a call of variant v, if it is unfolded, is 3 + v (v from 1).
+: NOTE ( G t -- G ) SWAP 1 Z@ IF 17 Z> ROT SWAP CONS 17 FLD! ELSE NIP THEN ;
+: NOTEC ( G ko v -- G ko v )
+  OVER UNPAIR DROP UNPAIR DROP 2 /MOD DROP IF ELSE PAIR SWAP OVER UNPAIR NIP 3 + NOTE SWAP UNPAIR THEN ;
 : VID ( G e -- G e )
   SWAP 1 Z@
-  IF SWAP UNPAIR UNPAIR -ROT PAIR SWAP DUP 0= IF DROP NEWV THEN CALL, SWAP UNPAIR ROT PAIR PAIR
+  IF SWAP UNPAIR UNPAIR -ROT PAIR SWAP DUP 0= IF DROP NEWV THEN CALL, NOTEC SWAP UNPAIR ROT PAIR PAIR
   ELSE SWAP THEN ;
 : CHANGED ( G -- G ) 1 4 FLD! ;
 : NEWK ( G k -- G ) SWAP CHANGED 12 Z> ROT SWAP CONS 12 FLD! ;
@@ -553,9 +558,9 @@ DEFER WALK ( G st items -- G st r )
   IF DROP DROP 2DUP JOIN -ROT PAIR ROT 1 Z@ IF SWAP ARMS, ELSE NIP H> DROP H> DROP THEN SWAP 1
   ELSE IF DROP DROP 1 ELSE IF NIP 1 ELSE DROP 0 THEN THEN ROT H> DROP H> DROP -ROT THEN ;
 : I-IF ( G st te -- G st r )
-  SWAP UNCONS ROT PAIR -ROT DUP 1 SWAP < IF SWAP 4 ERR SWAP THEN SWAP 7 #, SWAP #, L{
+  SWAP UNCONS ROT PAIR -ROT DUP 1 SWAP < IF SWAP 4 ERR SWAP THEN SWAP 7 #, SWAP DUP -ROT #, SWAP NOTE L{
   SWAP UNPAIR UNPAIR ROT DUP -ROT PAIR -ROT SWAP PAIR -ROT >H SWAP UNPAIR WALK PAIR
-  SWAP H> SWAP HIDE SWAP UNPAIR SWAP WALK PAIR SWAP UNHIDE >H -ROT BOTH ;
+  SWAP 2 NOTE H> SWAP HIDE SWAP UNPAIR SWAP WALK PAIR SWAP 3 NOTE UNHIDE >H -ROT BOTH ;
 : ITEM ( G st item -- G st r )
   UNPAIR SWAP
   DUP 0 = IF DROP I-LIT 1
@@ -632,7 +637,10 @@ DEFER WALK ( G st items -- G st r )
 : VARIANT, ( G k -- G )
   ENTER PAIR >H SWAP WIDTHS -ROT OUTS@ PAIR ROT V-REC SWAP HEAD,
   H> SWAP L{ SWAP UNPAIR WALK DROP TAIL, ;
-: VARIANTS, ( G ks -- G ) NIL? IF DROP ELSE UNCONS -ROT VARIANT, SWAP VARIANTS, THEN ;
+\ Write it, and put ( word id . its calls and IFs ) in 18.
+: V+ ( G k -- G )
+  DUP UNPAIR DROP 2 /MOD NIP -ROT VARIANT, 17 Z> ROT SWAP PAIR SWAP NIL 17 FLD! 18 Z> ROT SWAP CONS 18 FLD! ;
+: VARIANTS, ( G ks -- G ) NIL? IF DROP ELSE UNCONS -ROT V+ SWAP VARIANTS, THEN ;
 \ Until the queue is empty.
 : DRIVE, ( G -- G ) 6 Z> NIL? IF 6 FLD! ELSE REV SWAP NIL 6 FLD! SWAP VARIANTS, DRIVE, THEN ;
 \ ik = ( number . key )
@@ -641,8 +649,44 @@ DEFER WALK ( G st items -- G st r )
 : MEMOS, ( G i ks -- G )
   NIL? IF DROP DROP
   ELSE UNCONS -ROT PAIR ROT SWAP DUP -ROT MEMO1, SWAP UNPAIR DROP 1 + ROT MEMOS, THEN ;
+
+\ ---- Is a word unfolded for ever? ----
+\ The specializer ends a body if it ends each item; a memo point's call at once; an IF on a dynamic flag if it ends
+\ both arms, on a static one if it can end either. S is the set of variants that end, as NOTE writes calls of them. A
+\ variant not in it has a call that keeps it out, its block. (A loop that a static IF might end is not found.)
+\ The block of an IF, from those of its arms (0: none) and its flag.
+: B-IF ( x y d -- b ) IF DUP IF NIP ELSE DROP THEN ELSE SWAP IF ELSE DROP 0 THEN THEN ;
+: B-CALL ( S t -- S b ) 2DUP HAS IF DROP 0 THEN ;
+\ The first block in l, up to the end of the arm, t; b is one found before, or 0.
+: BLOCK ( l b S -- l b S t )
+  ROT NIL? IF -ROT 9
+  ELSE UNCONS SWAP DUP 3 <
+    IF PAIR -ROT PAIR SWAP UNPAIR ROT UNPAIR ROT
+    ELSE DUP 3 =
+      IF DROP SWAP 0 SWAP BLOCK DROP ROT SWAP 0 SWAP BLOCK
+        PAIR ROT SWAP UNPAIR -ROT PAIR -ROT PAIR ROT SWAP UNPAIR ROT SWAP B-IF
+      ELSE ROT SWAP B-CALL -ROT PAIR SWAP THEN
+      ROT DUP IF NIP ELSE DROP THEN SWAP UNPAIR ROT SWAP BLOCK THEN THEN ;
+: BLOCKS ( S l -- S b ) SWAP 0 SWAP BLOCK DROP ROT DROP SWAP ;
+\ U: the variants not in S, ( 3 + v . ( word id . calls and IFs ) ). Move those that end to S, until none does.
+: PASS ( S U -- S U c )
+  NIL? IF 0
+  ELSE UNCONS -ROT DUP UNPAIR NIP UNPAIR NIP ROT SWAP BLOCKS
+    IF ROT PASS PAIR ROT SWAP UNPAIR -ROT CONS SWAP
+    ELSE SWAP UNPAIR DROP SWAP CONS SWAP PASS DROP 1 THEN THEN ;
+: ENDS ( S U -- S U ) PASS IF ENDS THEN ;
+: NUMBER ( n l -- U ) NIL? IF NIP ELSE UNCONS ROT DUP 1 - ROT NUMBER -ROT SWAP PAIR SWAP CONS THEN ;
+\ From x = ( word id . calls and IFs ), n times to its block. As many times as U has variants leads into a loop.
+: FOLLOW ( SU n x -- id )
+  OVER 0= IF NIP NIP UNPAIR DROP
+  ELSE UNPAIR NIP SWAP 1 - -ROT SWAP UNPAIR ROT ROT SWAP BLOCKS ROT FETCH -ROT PAIR -ROT FOLLOW THEN ;
+\ The id of a word on the loop goes in 18.
+: ENDLESS ( G -- G )
+  7 Z@
+  IF ELSE 18 Z> DUP LEN 3 + SWAP NUMBER NIL SWAP ENDS
+    NIL? IF DROP DROP ELSE DUP LEN OVER REV UNCONS DROP UNPAIR NIP PAIR -ROT PAIR SWAP UNPAIR FOLLOW 18 FLD! 8 ERR THEN THEN ;
 : ANNOTATE ( G -- G )
-  1 1 FLD! 0 7 FLD! DRIVE, 5 Z@ END, 0 2 FLD! 9 Z@ REV UNCONS NIP 1 SWAP MEMOS, 2 Z@ END, P, ;
+  1 1 FLD! 0 7 FLD! DRIVE, ENDLESS 5 Z@ END, 0 2 FLD! 9 Z@ REV UNCONS NIP 1 SWAP MEMOS, 2 Z@ END, P, ;
 
 \ ---- The program, its calls resolved ----
 \ ( 2 . id ) becomes ( 2 . ( ( rw . 2 * id + memo ) . ( ins . outs ) ) ), or ( 5 . 0 ) for SKEY, or ( 6 . i ) for a
@@ -677,8 +721,9 @@ DEFER RES ( X items -- X items )
 \    7 the error   8 the bodies   9 the keys of all numbered variants, last first
 \   10 what is put by   11 whether PAIRS=1   12 the keys of the table, last first
 \   13 h of the variant walked   14 h of the callee   15 whether the variant takes the row   16 the widths
+\   17 the calls and IFs of the variant being written   18 those of all, last first; then the word of error 8
 : G0 ( B k -- G )
-  SWAP NIL 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR
+  SWAP NIL 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 NIL NIL 0 PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR PAIR
   PAIR PAIR PAIR PAIR SWAP 8 FLD!
   OVER S1 12 FLD! OVER QUEUE SWAP 0 1 PAIR PAIR S1 3 FLD! ;
 : .TOKS ( l -- ) NIL? IF DROP ELSE UNCONS SWAP UNPAIR SWAP IF EMIT ELSE . THEN SP .TOKS THEN ;
@@ -690,7 +735,12 @@ DEFER RES ( X items -- X items )
   ELSE DUP 6 = IF DROP ." slots are held over the row at a call: any at a memo point's, or more than 4"
   ELSE 7 = IF ." a memo point takes the row, and its widths are not given (WORD:i:j) or not static"
   ELSE ." a word has a DEFER but no definition, or more than 8 inputs or outputs" THEN THEN THEN THEN THEN THEN NL ;
-: .G ( G -- ) 7 Z@ DUP IF .ERR DROP ELSE DROP 0 Z> REV .TOKS DROP 59 EMIT NL THEN ;
+: .LOOP ( name -- ) ." // error: `" .STR ." ` would be unfolded for ever: no static IF ends the loop, and no word on it is a memo point" NL ;
+\ N: the words' names, ( id . name ).
+: .G ( N G -- )
+  7 Z@ DUP 8 = IF DROP 18 Z@ NIP SWAP FETCH NIP .LOOP
+  ELSE DUP IF .ERR DROP DROP ELSE DROP 0 Z> REV .TOKS DROP DROP 59 EMIT NL THEN THEN ;
+: W-NAMES ( defs -- N ) NIL? IF ELSE UNCONS W-NAMES SWAP UNPAIR UNPAIR DROP SWAP PAIR SWAP CONS THEN ;
 \ The words that call one of S, themselves or through others, are added to S.
 DEFER CALLS ( S items -- S f )
 : CALLS1 ( S item -- S f )
@@ -710,6 +760,7 @@ DEFER CALLS ( S items -- S f )
 : MKE ( o RW -- E )
   SWAP 1 Z@ IDS-OF SWAP 3 Z@ ROT SWAP PAIR SWAP 2 Z@ NIP ROT PAIR PAIR ;
 : ANALYZE ( o defs main -- )
+  OVER W-NAMES PAIR -ROT PAIR SWAP UNPAIR -ROT SWAP UNPAIR ROT
   -ROT BODIES SWAP 2 Z@ ROT CALLERS -ROT 2DUP MKE NIP ROT DUP EFFS ROT PAIR SWAP RESB NIP
   ROT 2 * 1 + 0 PAIR G0 SWAP 0 Z@ ROT SWAP 11 FLD! SWAP 1 Z@ NIP 16 FLD! ROUNDS ANNOTATE .G ;
 \ Cut l at the first c.

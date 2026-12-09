@@ -80,14 +80,14 @@ The compiler of `tsk.fs`'s interpreter beside rung 3's, which `mix.py` made in 7
 ## The analysis in L0
 
 `bta.fs` is `bta.py` in L0, with the row and with pairs kept apart to depth 1 (`ROW=`, `WORD:i:j`, `PAIRS=1`), but without
-`CALLER>WORD` and deeper pairs. Where both take a program they have always written the same bytes; `check.sh bta` compares them on 26, among them
+`CALLER>WORD` and deeper pairs. Where both take a program they have always written the same bytes; `check.sh bta` compares them on 27, among them
 
 | | interactions |
 |---|---|
-| `mix.fs` | 249M |
-| the row toy (`toys.fs`) | 29M |
-| `tsk.fs`'s interpreter (`tski.fs`) | 317M |
-| `bta.fs` itself, with no memo points | 4.95G |
+| `mix.fs` | 255M |
+| the row toy (`toys.fs`) | 30M |
+| `tsk.fs`'s interpreter (`tski.fs`) | 325M |
+| `bta.fs` itself, with 80 memo points | 3.42G |
 
 So there is no Python between `mix.fs`'s source and `cog1`, nor between the interpreter's source and its compiler ("The seed", above);
 `check.sh toy` and `tsk` start from `bta.fs`'s annotations too. Python still makes what the checks compare with, and the program texts the toy's compiler
@@ -123,19 +123,46 @@ Random programs (the generators are not in the repository):
 - The review's own generators, with recursion, static input, rows and shapes that change between rounds: wherever both analyses were run and took the program (about 1,300 were given to both) the bytes were the same, and
   wherever there was a residual (about 1,700 programs) it did what the program does. Memo points that take the row were hardly among them.
 
+## Missing memo points
+
+A word that calls itself and is not a memo point is unfolded, and if nothing static ends that, the specializer runs out of memory. Both analyses now find
+the loops that nothing static can end, and refuse them, naming a word on the loop. The rule asks what the specializer can finish: a body if it can finish each item; a call of a memo point, always;
+an IF on a dynamic flag if it can finish both arms; an IF on a static flag if it can finish either. What is not in the least such set is unfolded for ever once it is reached.
+In `bta.fs` this adds about 2% to the work on `mix.fs`.
+
+Tried by taking the memo points of `points.sh` away one at a time (`mix.fs`, the row toy, `tsk.fs`'s interpreter: 18 points), with `tlmix.py` to see what happens:
+
+| taken away | the analysis | `tlmix.py` |
+|---|---|---|
+| 13 of `mix.fs`'s 15, and the toy's `READ` | refuses, and names that word | runs out of stack, memory or time |
+| `BODY`, both `CALLEE`s | passes | runs out of stack or time |
+| `MKZ` | passes | finishes: it is there for its binding times |
+
+Going the other way, from no points and adding each word named, gives for `mix.fs` those same 13 and no others.
+
+- It does not find a loop that has a static exit that is never taken, as in an interpreter (`BODY`, `CALLEE`) that unfolds a recursive program; nor a memo point with ever new static values.
+- Making the named word a memo point is not always enough. It may make a static value dynamic, and another loop is named; that took up to three steps in the review's runs. A word that
+  takes the row also needs its widths (`WORD:i:j`), and must be called with no slots held over the row. A memo point may not read static input (`tlmix.py` refuses that). And `MAIN`, named when it calls itself,
+  cannot be a memo point (`refused/endless-main.fs`): move its body into a word that can.
+- Which word on the loop is named depends on the order the variants are met in; both analyses name the same one.
+- It refuses a loop that the static values never reach (`refused/endless-unreached.fs`), which the specializer would finish. Making the named word a memo point gets past that.
+- The review's 700 random programs, with static and dynamic IFs, rows and pairs, mutual recursion and several loops each, found no difference between the two analyses, no refused program whose loop the specializer reached
+  and finished, and no accepted one that ran away on a loop with no static exit. On 799 random programs of mine, 499 of them with about half their memo points taken away, the two analyses named the same word wherever both got that far. They refused 91 for a loop: 79 ran away, 7 finished, and 5 were refused by the
+  specializer for another reason. The 4 of those 7 that were looked at have a loop that the static values never reach. One program ran away that was not refused.
+
 ## What the tests can see
 
-The toy, the 63 programs and `tsk.fs` all passed with that wrong `mix.fs`. So `check.sh small` runs 22 small
+The toy, the 63 programs and `tsk.fs` all passed with that wrong `mix.fs`. So `check.sh small` runs 23 small
 subjects (`cases/`) by four routes: `mix.fs`, `tl.fs`, the compiler `cog1` makes, and, but for the 4 that must be
-refused, `tlmix.py`. It also runs 13 of the residuals beside their subjects. `mutate.py` measures what they see: it forces each IF of
+refused, `tlmix.py`. It also runs 14 of the residuals beside their subjects. `mutate.py` measures what they see: it forces each IF of
 `mix.fs` to each side, 208 mutants. The cases see 200. Nothing sees the other 8.
 By reading, they cannot change an output: three only cost more (an entry copied that could be moved, twice; memo keys
 compared without their hashes), one weakens the hash, one runs an empty plan, and three are cases that do not arise (lists of static values of different
 lengths, two variants with one hash and the same values, a memo variant that is not in the program). Other kinds of mistake were not tried this way.
 
-`mutate.py bta` does the same to the analysis part of `bta.fs`, 420 mutants, with the cases without `PAIRS=2`, `refused/` and `mix.fs`. They see 393. Of the other 27,
-10 are in the shuffle search (what it trims first, its limit of 7 values, when it tries PAIR), 7 only do work whose result is not used, and 2 concern a primitive such as EMIT applied to a whole pair, which goes wrong
-anyway. The rest are cases that no test brings about. That none of them can change an annotation is not proved.
+`mutate.py bta` does the same to the analysis part of `bta.fs`, 460 mutants, with the cases without `PAIRS=2`, `refused/` and `mix.fs`. They see 430. Of the other 30, 27 are as before
+the check for missing memo points: 10 are in the shuffle search (what it trims first, its limit of 7 values, when it tries PAIR), 7 only do work whose result is not used, 2 concern a primitive such as EMIT applied to a whole pair, which goes wrong
+anyway, and the rest are cases that no test brings about. 3 are in that check: one runs it after another error, which is kept; one walks an empty list as a list of one end; one notes while the table is being filled, too: calls are not noted then, so this only gives the first variant IFs with empty arms, which change nothing. That none of them can change an annotation is not proved.
 
 The review also compared `mix.fs` with `tl.fs` on about 900 random programs, and generated compilers with `mix.fs` on
 some of them and on three small interpreters. All agreed, but for ill-typed programs (below).
@@ -145,7 +172,7 @@ some of them and on three small interpreters. All agreed, but for ill-typed prog
 - A subject that goes wrong on static data is not always refused with `// error n`. A static `/MOD` by zero stops
   the run part way through the output, as in `tl.fs`. An IF on a static pair fails in `tl.fs` and the compilers, and in `mix.fs` runs
   out of memory. A subject that reads static input for ever, past its end, is not stopped.
-- An annotated program may still fail later. A recursion that only a dynamic IF ends, through a word that is not a memo point, is unfolded for ever, and `mix.fs` runs out of memory. A row closed while it has values in it, popped when empty, or given
+- An annotated program may still fail later. A loop with a static exit that is never taken is unfolded for ever, and `mix.fs` runs out of memory ("Missing memo points"). A row closed while it has values in it, popped when empty, or given
   wrong widths (`WORD:i:j`) gives a residual that `tsk` refuses.
 - Run directly, `mix.fs` takes 5.8 times `tl.fs`'s interactions on the toy. The likely cause is that it copies the
   program at each item; a generated compiler has the program static. The ratio is the toy's: on a pattern matcher

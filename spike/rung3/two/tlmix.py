@@ -228,7 +228,7 @@ def render(defs):
 def main(out):
     """Run the specialization; out collects the refusal, if any (the thread cannot exit)."""
     try:
-        prog, memo, inp = sys.argv[1], sys.argv[2].split(','), open(sys.argv[3]).read()
+        prog, memo, inp = sys.argv[1], bta.points(sys.argv[2]), open(sys.argv[3]).read()
         v = bta.analyze(open(prog).read(), memo)
         sys.stdout.write(render(TLMix(v, inp).specialize()))
     except Refuse as e:
