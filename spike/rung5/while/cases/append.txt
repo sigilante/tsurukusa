@@ -1,0 +1,4 @@
+\ static: 3{:1t0:0h0:2nw0{:2ch02:0t0}w2{:1ch21:2t2}}1
+\ dynamic: ccnccnnncnn
+\ want: cnccnncnn
+\ Append: the input is (A . B); reverse A onto nil, then back onto B. Two loops one after the other.

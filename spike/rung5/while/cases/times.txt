@@ -1,0 +1,4 @@
+\ static: 5{:1h0:2t0:3nw1{:42w4{:3cn3:4t4}:1t1}}3
+\ dynamic: ccncnncncncnn
+\ want: cncncncncncnn
+\ Unary multiplication, 2 times 3: a loop inside a loop.

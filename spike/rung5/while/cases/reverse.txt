@@ -1,0 +1,5 @@
+\ static: 2{:1nw0{:1ch01:0t0}}1
+\ dynamic: cnccnnn
+\ want: ccnncnn
+\ Reverse (Jones, Computability and Complexity, ch. 2): Y := nil; while X do { Y := cons (hd X) Y; X := tl X }.
+\ The input is the list (nil (nil.nil)); its reverse ((nil.nil) nil).
