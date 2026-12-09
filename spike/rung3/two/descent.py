@@ -19,8 +19,8 @@ ends any loop through it. Then the graphs' closure under composition: a variant 
 to itself and no arc m < m is suspect.
 
 A value in the walk is ( origin . size ):
-  origin  None (unknown), ('c', n) a known number, ('p', i, rel, lo) no larger (=) or smaller (<) in value than parameter
-          i, and at least lo; ('f', test, i, c) the flag of i = c or i < c, for i itself, from which an IF learns lo;
+  origin  None (unknown), ('c', n) a known number, ('p', i, rel, lo) equal to (=), no larger than (<=), or smaller
+          (<) in value than parameter i, and at least lo (only an equal value learns lo from a test of i); ('f', test, i, c) the flag of i = c or i < c, for i itself, from which an IF learns lo;
           or ('q', a, b) a pair built in the body from the values a and b, which UNPAIR gives back;
   size    None (unknown), or ( pieces . ( k . exact ) ): parts (i, place) of parameters, place a tuple of 0 and 1 (UNPAIR's
           halves, outermost first; () is i itself). Exact: the value is built from those parts and k new nodes (PAIRs and
@@ -32,7 +32,7 @@ summary is the alternatives it leaves, in terms of its parameters, found by a fi
 import sys
 from itertools import product
 
-LT, EQ = '<', '='
+LT, EQ, LE = '<', '=', '<='
 MAX = 8           # alternatives kept
 CHANGES = 3       # a summary that has changed more often is folded into one alternative, so that it settles
 DEPTH = 12        # places and remembered pairs deeper than this are not known
@@ -118,7 +118,8 @@ class Walk:
         if a == b:
             return a
         if a and b and a[0] == b[0] == 'p' and a[1] == b[1]:
-            return ('p', a[1], LT if a[2] == b[2] == LT else EQ, min(a[3], b[3]))
+            rel = a[2] if a[2] == b[2] else LE        # two values equal to i, but not to each other, are only no larger
+            return ('p', a[1], rel, min(a[3], b[3]))
         if a and b and a[0] == b[0] == 'q':
             j = ('q', self.vjoin(a[1], b[1]), self.vjoin(a[2], b[2]))
             return j if nest((j, None)) <= DEPTH else None
@@ -195,6 +196,8 @@ class Walk:
             a = args[o[1]][0]
             if o[2] == EQ:
                 og = a
+            elif o[2] == LE and a and a[0] == 'p':
+                og = ('p', a[1], LT if a[2] == LT else LE, 0)
             elif a and a[0] == 'p':
                 og = ('p', a[1], LT, 0)
         elif o and o[0] == 'f':
@@ -326,7 +329,7 @@ class Walk:
                 continue
             zs.append(z)
             if o and o[0] == 'p':
-                g[(('v', o[1]), ('v', j))] = o[2]
+                g[(('v', o[1]), ('v', j))] = EQ if o[2] == LE else o[2]
             for i in mine:
                 r = size_rel(z, [i])
                 if r:
