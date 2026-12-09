@@ -1,0 +1,4 @@
+\ static: 9{:1nw0{:1ch01:0t0}}1
+\ dynamic: cnccnnn
+\ want: ccnncnn
+\ Reverse with 7 unused variables after the two it uses.

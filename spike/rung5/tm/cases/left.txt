@@ -1,0 +1,4 @@
+\ static: RRLWx;
+\ dynamic: abc.
+\ want: xc
+\ Left: back one, then write.

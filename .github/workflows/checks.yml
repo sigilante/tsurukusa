@@ -71,3 +71,6 @@ jobs:
       - name: Rung 4 without Python (its seed writes itself; its tsk writes boot/tsk.iv and its own net)
         timeout-minutes: 30
         run: spike/rung4/build.sh
+      - name: Rung 5 (cogen on a Turing machine and a WHILE interpreter)
+        timeout-minutes: 20
+        run: MEMCAP= TIMEOUT=timeout spike/rung5/check.sh

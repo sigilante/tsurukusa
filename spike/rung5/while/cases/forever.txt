@@ -1,0 +1,4 @@
+\ static: 1w0{}0
+\ dynamic: cnn
+\ want: for ever
+\ While X is not nil, nothing: never ends on this input; the compiler must still finish.

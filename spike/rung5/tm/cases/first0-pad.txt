@@ -1,0 +1,4 @@
+\ static: I03RG0W1GJRRRRRRRRRRRRRRRRRRRR;
+\ dynamic: 110101.
+\ want: 1101
+\ first0 with 20 unreachable instructions after it: interpreting it costs more, the compiled program must not.
