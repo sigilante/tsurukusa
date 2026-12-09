@@ -103,6 +103,15 @@ A merge's principal port takes its first operand, so `a b -` is a − b (checked
   counts the names on each side, and from then on it only checks effects, never infers them.
   Recursion is therefore free.
 - `DEFER NAME ( a -- b )` declares a word to be defined later, for mutual recursion.
+- A word defined again keeps its id, so the new body replaces the old one for every caller, those
+  defined before it too (late binding, as `IS` gives a DEFERred word in Forth). The effect must be
+  the same as before, since those callers were checked against it; otherwise the program is
+  refused. The seed does not know this (tests `redef` and `err_redef`, marked `.tskonly`).
+  Unlike Forth, a body that names its own word calls itself, never the earlier body. Each body
+  is checked as it is read, so an error in a body later replaced still refuses the program, and
+  after a refused redefinition later words are checked against the refused effect (more errors,
+  but the program is refused either way). A `DEFER` after a definition changes nothing but must
+  give the same effect. A word named like a primitive (`DUP`) is never called: the primitive wins.
 - `( … )` inside a body is a comment.
 - `IF … ELSE … THEN`, and `IF … THEN`. Any nonzero flag is true. Both arms must leave the
   same depth.

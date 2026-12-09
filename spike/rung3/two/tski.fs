@@ -260,10 +260,23 @@ DEFER CK ( x x -- x )
 : ERR+ ( mode defs nid A -- mode defs nid A ) PAIR PAIR SWAP 2 + SWAP UNPAIR UNPAIR ;
 : CHK ( mode defs nid A -- mode defs nid A )
   PAIR SWAP UNCONS OVER SWAP CONS -ROT SWAP TL2@ ROT CHECK-E 2 * -ROT PAIR -ROT + SWAP UNPAIR UNPAIR ;
+: EKEY ( e -- k ) T2@ SWAP T3@ NIP SWAP 65536 * + ;
+: SAME-EFF ( d -- k )
+  UNCONS SWAP H@ ROT FIND
+  IF EKEY SWAP H@ SWAP EKEY ROT =
+    IF DROP 1 ELSE ." // error: `" .STR ." ` is defined again with another effect" NL 2 THEN
+  ELSE DROP DROP 0 THEN ;
+: REDEF ( mode defs nid A -- mode defs nid A k ) TL1@ SAME-EFF ;
+: REMOVE-ID ( l id -- l )
+  SWAP NIL? IF NIP
+  ELSE UNCONS -ROT T1@ ROT 2DUP =
+    IF DROP DROP DROP ELSE NIP ROT SWAP REMOVE-ID CONS THEN
+  THEN ;
+: DROP-OLD ( mode defs nid A -- mode defs nid A ) ROT UNCONS SWAP T1@ ROT SWAP REMOVE-ID CONS -ROT ;
 : PTOP ( mode defs nid A -- mode defs nid A )
   NEXT NIL? IF DROP
-  ELSE S-COLON TOK= IF DROP DEF CHK PTOP
-    ELSE S-DEFER TOK= IF DROP HEAD DROP PTOP
+  ELSE S-COLON TOK= IF DROP DEF REDEF DUP 2 = IF DROP ERR+ ELSE IF DROP-OLD THEN THEN CHK PTOP
+    ELSE S-DEFER TOK= IF DROP HEAD DROP REDEF 2 = IF ERR+ THEN PTOP
       ELSE S-RUN TOK= IF DROP RUNFLAG
         ELSE ." // error: `" .STR ." ` outside a definition" NL ERR+ PTOP
   THEN THEN THEN THEN ;

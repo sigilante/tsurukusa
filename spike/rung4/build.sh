@@ -1,6 +1,7 @@
 #!/bin/sh
 # Rung 4 without Python, and without rung 3's outputs (README.md, "The seed"). It starts from boot/tsk.iv, the
-# sources (bta.fs, mix.fs, ../rung3/two/tski.fs, tsk.fs) and the seed cog1.fs, a compiler generator in L0.
+# sources (bta.fs, mix.fs, tsk.fs, and tski.fs, whose later definitions make tsk.fs its own interpreter) and the seed
+# cog1.fs, a compiler generator in L0.
 #   ./build.sh          cog1.fs, given bta.fs's annotations of mix.fs, writes cog1.fs; given those of tsk.fs's
 #                       interpreter it writes a compiler; that compiler makes a tsk from tsk.fs; that tsk
 #                       writes boot/tsk.iv from tsk.fs, and its own net from its own source
@@ -24,6 +25,13 @@ tot() { awk '/Total/ {gsub(/_/, "", $2); print $2}' "$1.st"; }
 ann() { # program memo-points output
   { echo "$2 ;" | tr , ' '; cat "$1"; } > $O/in.txt; run $O/bta.iv $O/in.txt "$3"; }
 
+# tski.fs's words are tsk.fs's, defined again, but for those it names as new: a word tsk.fs renamed would
+# otherwise make its override a new word nothing calls
+new=" $(sed -n 's/^\\ new: //p' tski.fs) "
+for w in $(sed -n 's/^: \([^ ]*\) .*/\1/p; s/^DEFER \([^ ]*\) .*/\1/p' tski.fs | sort -u); do
+  case "$new" in *" $w "*) ! grep -q "^\(: \|DEFER \)$w " ../../tsk.fs || die "tski.fs: $w is named new, but tsk.fs has it";;
+  *) grep -q "^: $w " ../../tsk.fs || die "tski.fs: $w is not one of tsk.fs's words, nor named new";; esac
+done
 run $T bta.fs $O/bta.iv
 ann mix.fs "$SPEC" $O/mix.txt
 run $T cog1.fs $O/cog1.iv
@@ -32,7 +40,7 @@ all)
   run $O/cog1.iv $O/mix.txt $O/cog1.fs
   cmp cog1.fs $O/cog1.fs || die "cog1.fs does not write itself from mix.fs (if mix.fs has changed: ./build.sh seed)"
   echo "ok   cog1.fs writes itself from mix.fs: $(tot $O/cog1.fs) interactions"
-  ann ../rung3/two/tski.fs "$TSKI" $O/tski.txt
+  cat ../../tsk.fs tski.fs > $O/tski.fs; ann $O/tski.fs "$TSKI" $O/tski.txt
   run $O/cog1.iv $O/tski.txt $O/comp.fs; run $T $O/comp.fs $O/comp.iv
   echo "ok   a compiler from tsk.fs's interpreter: $(tot $O/comp.fs) interactions"
   { cat ../../tsk.fs; echo; echo RUN; } > $O/in.txt
