@@ -2,8 +2,8 @@
 # Rung 4 without Python, and without rung 3's outputs (README.md, "The seed"). It starts from boot/tsk.iv, the
 # sources (bta.fs, mix.fs, ../rung3/two/tski.fs, tsk.fs) and the seed cog1.fs, a compiler generator in L0.
 #   ./build.sh          cog1.fs, given bta.fs's annotations of mix.fs, writes cog1.fs; given those of tsk.fs's
-#                       interpreter it writes a compiler; that compiler makes a tsk from tsk.fs; and that tsk
-#                       writes boot/tsk.iv from tsk.fs
+#                       interpreter it writes a compiler; that compiler makes a tsk from tsk.fs; that tsk
+#                       writes boot/tsk.iv from tsk.fs, and its own net from its own source
 #   ./build.sh seed     after a change to mix.fs (or to its annotations): a new cog1.fs from the old one, by
 #                       running each generator on mix.fs until one writes itself
 # That cog1.fs writes itself does not show that it is mix.fs's: check.sh cogen does, making it again with Python.
@@ -39,7 +39,10 @@ all)
   run $O/comp.iv $O/in.txt $O/tsk.fs; run $T $O/tsk.fs $O/tsk.iv
   run $O/tsk.iv ../../tsk.fs $O/boot.iv
   cmp $T $O/boot.iv || die "the tsk that compiler makes does not write boot/tsk.iv"
-  echo "ok   the tsk it makes from tsk.fs ($(tot $O/tsk.fs) interactions) writes boot/tsk.iv";;
+  echo "ok   the tsk it makes from tsk.fs ($(tot $O/tsk.fs) interactions) writes boot/tsk.iv"
+  run $O/tsk.iv $O/tsk.fs $O/self.iv
+  cmp $O/tsk.iv $O/self.iv || die "that tsk does not write its own net from its own source"
+  echo "ok   and it writes its own net from its own source";;
 seed)
   command cp -f cog1.fs $O/new.fs; command cp -f $O/cog1.iv $O/new.iv; n=0
   while :; do

@@ -48,7 +48,8 @@ needs Python. `./build.sh` starts from `boot/tsk.iv`, the sources and `cog1.fs`,
 
 1. `bta.fs` annotates `mix.fs`, and from that `cog1.fs` writes itself, byte for byte;
 2. `bta.fs` annotates `tsk.fs`'s interpreter, and from that `cog1.fs` writes a compiler;
-3. the compiler makes a `tsk` from `tsk.fs`, and that `tsk` writes `boot/tsk.iv` from `tsk.fs`.
+3. the compiler makes a `tsk` from `tsk.fs`, and that `tsk` writes `boot/tsk.iv` from `tsk.fs`;
+4. that `tsk`, whose source (43 KB) and net (256 KB) are not `tsk.fs`'s or `boot/tsk.iv`, writes its own net from its own source.
 
 After a change to `mix.fs`, `./build.sh seed` makes the new seed from the old one. If the old and the new `mix.fs` are right, that takes at most three steps:
 `mix(mix, mix')`, `mix(mix', mix')`, `mix'(mix', mix')`. It was tried with a `mix.fs` that names its words `Y1`, `Y2`, ...: three steps, and the result was,
