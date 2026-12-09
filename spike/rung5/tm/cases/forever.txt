@@ -1,0 +1,4 @@
+\ static: RG0;
+\ dynamic: a.
+\ want: for ever
+\ Never halts; the compiler must still finish.

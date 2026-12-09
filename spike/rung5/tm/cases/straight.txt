@@ -1,0 +1,4 @@
+\ static: WaRWbRWc;
+\ dynamic: xyz.
+\ want: c
+\ Straight-line: no goto.

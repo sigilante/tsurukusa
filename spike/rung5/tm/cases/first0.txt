@@ -1,0 +1,4 @@
+\ static: I03RG0W1;
+\ dynamic: 110101.
+\ want: 1101
+\ Partial Evaluation, section 4.2: find the first 0 and write 1 there.

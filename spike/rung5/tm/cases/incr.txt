@@ -1,0 +1,4 @@
+\ static: IB3RG0LI17W1G:W0LG4;
+\ dynamic: 1011.
+\ want: 100B
+\ Binary increment, the last digit at the right: go to the blank past the end, then back, turning 1s to 0s up to the first 0 or blank. The blank past the end was visited, so it is printed.
