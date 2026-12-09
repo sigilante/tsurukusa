@@ -52,7 +52,8 @@ must be built.
     ('if', flag, then, else, tplan, eplan)   each arm's plan makes its end agree with the join
 
 Refusals (exit with "bta: ..."): a SPEC that names an undefined word, or the
-entry as a memo point; an entry that is not ( -- ), a SKEY that is not ( -- c ); IF arms that leave different depths, or of which only one has
+entry as a memo point; an entry that is not ( -- ), a SKEY that is not ( -- c ); ROW= words with other effects than
+those above; the row used as a value; IF arms that leave different depths, or of which only one has
 the row; a word that leaves more or fewer items than its effect declares; a word that never
 returns, or a call of one; a call of a word with no definition; a stack underflow; misuse of the row; more than 4 slots held over the row (a growing h); an unknown
 primitive or item; a shuffle the search does not find.
@@ -193,7 +194,10 @@ class BTA:
         self.memo, self.pairs, self.width, self.row, self.maxp = set(), set(), {}, {}, 0
         for m in filter(None, spec):
             if m.startswith('ROW='):
-                self.row = dict(zip(m[4:].split('/'), ('open', 'push', 'pop', 'close')))
+                names = m[4:].split('/')
+                self.row = dict(zip(names, ('open', 'push', 'pop', 'close')))
+                if len(names) != 4:
+                    refuse('ROW= is not four words ( -- R ) ( R v -- R ) ( R -- R v ) ( R -- )')
             elif m.startswith('PAIRS='):
                 self.maxp = int(m[6:])
             elif '>' in m:
@@ -210,6 +214,9 @@ class BTA:
             refuse(f'there is no {entry} ( -- )')
         if 'SKEY' in words and (words['SKEY'].ins, words['SKEY'].outs) != (0, 1):
             refuse('SKEY is not ( -- c )')
+        effs = [(words[w].ins, words[w].outs) for w in self.row]
+        if self.row and effs != [(0, 1), (2, 1), (1, 2), (1, 0)]:
+            refuse('ROW= is not four words ( -- R ) ( R v -- R ) ( R -- R v ) ( R -- )')
         if entry in self.memo or any(w == entry for _, w in self.pairs):
             refuse(f'{entry} cannot be a memo point')
         self.rowwords = self.reach_row()
@@ -298,6 +305,8 @@ class BTA:
 
     def dynamic(self, ins, p, nout, out):
         """Emit primitive p on the operands ins (already off st)."""
+        if 'R' in flats(ins):
+            refuse(f'the row is used as a value in {self.cur}')
         if any(isp(b) for b in ins):
             pl, code = self.solid(ins)
             out.append(('emitn', pl, len(flats(ins)), code + (p,), nout))
@@ -474,7 +483,14 @@ class BTA:
         res = st
         if memo:
             res = ['R' if b == 'R' else 'D' for b in st]
-        return res, out, self.settle(st, res, out) if memo else None
+        if memo:
+            return res, out, self.settle(st, res, out)
+        if self.final and tuple(st) != self.out[key]:
+            # S in an early round and a pair in a later one join to D, but the body leaves the pair
+            pl = self.settle(st, self.out[key], out)
+            if pl:
+                out.append(('emitn', pl, 0, (), 0))
+        return res, out, None
 
     def run(self):
         self.out[(self.entry, (), True, 0)] = None

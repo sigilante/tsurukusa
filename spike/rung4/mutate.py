@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """mutate.py [mix|bta]: can check.sh's small subjects see a wrong mix.fs, or a wrong bta.fs? Forces each IF (of
 bta.fs, each after its parser, which is tsk.fs's) to each side in turn and runs the result on the subjects until an
-output differs from the right one: for mix.fs, cases/; for bta.fs, the cases without PAIRS and refused/. If none does,
+output differs from the right one: for mix.fs, cases/; for bta.fs, the cases without PAIRS=2 and refused/. If none does,
 on a large one: the row toy's fib (rung 3's out/s7, as check.sh first), or, for bta.fs, mix.fs. Prints the mutants that
 only the large one sees, and those nothing sees. Run check.sh small (or bta) first. Needs IVM; three ivm at a time,
-256 MB each; about 90 seconds for mix.fs."""
+256 MB each; about 90 seconds for mix.fs, 20 minutes for bta.fs. bta.fs's analysis starts at its banner "The analysis"."""
 import glob
 import os
 import re
@@ -43,7 +43,7 @@ else:       # the right outputs are bta.fs's own, which check.sh bta has compare
     cases, LARGE = [], 'mix.fs only'
     for f in sorted(glob.glob('refused/*.fs') + glob.glob('cases/*.fs')):
         spec = ''.join(re.findall(r'^\\ spec: (.*)', open(f).read(), re.M))
-        if 'PAIRS' not in spec:
+        if 'PAIRS=2' not in spec:
             data = (spec.replace(',', ' ') + ' ;\n').encode() + read(f)
             cases.append((data, run('out/bta.iv', data, 60)))
     spec = re.search(r'^SPEC=(\S+)', open('check.sh').read(), re.M).group(1)

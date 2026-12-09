@@ -26,7 +26,7 @@ whole interpreted program: that alone took the compiler below from 25.2G to 2.9G
 
 ## The chain
 
-Here "`mix.fs`" as an argument is its annotations, from `bta.py`.
+Here "`mix.fs`" as an argument is its annotations, from `bta.py` (or `bta.fs`: the same bytes).
 
 1. `cog0 = tlmix.py(mix.fs, mix.fs)`: the outer is rung 3's Python version of `tl.fs`. It takes seconds.
 2. `cog1 = cog0(mix.fs)`, run on the IVM: the same definitions as `cog0`, with the names `mix.fs` gives.
@@ -41,9 +41,9 @@ discovery. It can fail: with one token of `cog1` changed, the output differs (`c
 that `cogen`'s compilers are right: a `mix.fs` that moved a pair's entry where it should copy it gave a `cogen` that reproduced
 itself and compilers that lost a value (found in review). Comparing outputs is what shows it, on the programs tried: the table and the next section.
 
-## Results (2026-12-08)
+## Results (2026-12-09)
 
-`./check.sh all` reruns these in about 7 minutes, against rung 3's outputs, which take about 85 minutes to make
+`./check.sh all` reruns these in about 9 minutes, against rung 3's outputs, which take about 85 minutes to make
 (the script's header says how). Interactions are `ivm run`'s totals.
 
 | | size | made by `cog1` in | checked |
@@ -51,53 +51,75 @@ itself and compilers that lost a value (found in review). Comparing outputs is w
 | `mix.fs` itself | | | its residuals are `tl.fs`'s, byte for byte: 11 programs on the row toy |
 | `cog1` | 552,336 bytes | 1.61G | reproduces itself |
 | the row toy's compiler | 116,018 bytes | 87.5M | its output is `tl.fs`'s on the 11 programs |
-| `tsk.fs`'s interpreter's compiler | 460,327 bytes | 1.45G, 40 s | its output is that of rung 3's compiler on the 63 programs and on `tsk.fs`; the `tsk` it makes from `tsk.fs` writes `boot/tsk.iv` |
+| `tsk.fs`'s interpreter's compiler | 460,329 bytes | 1.44G, 40 s | its output is that of rung 3's compiler on the 63 programs and on `tsk.fs`; the `tsk` it makes from `tsk.fs` writes `boot/tsk.iv` |
 
 The compiler of `tsk.fs`'s interpreter beside rung 3's, which `mix.py` made in 72 minutes (`MIX_LAYOUT=4`):
 
 | | rung 3 | rung 4 |
 |---|---|---|
-| size | 563,393 bytes | 460,327 bytes |
+| size | 563,393 bytes | 460,329 bytes |
 | 63 programs | 94.5M, 5.5 times `tsk` | 125.2M, 7.3 times `tsk` |
 | `tsk.fs` | 2.71G, 22 times `tsk` | 2.91G, 24 times `tsk` |
 
 ## The analysis in L0
 
-`bta.fs` is `bta.py` in L0, for static and dynamic values only: no row, no pairs kept apart (`ROW=`, `PAIRS=`), no
-`CALLER>WORD`. `mix.fs` needs none of these. `bta.fs` writes `bta.py`'s annotations of `mix.fs`, byte for byte, in 167M interactions (2.4 s), and
-from them `cog1` writes itself. So, given the nets of `bta.fs` and `cog1`, the step from `mix.fs`'s source to `cog1` has no Python in it.
-Python still makes the first `cog1` (the chain above), and `check.sh bta`, which needs `check.sh cogen`'s output, compares with `bta.py`.
+`bta.fs` is `bta.py` in L0, with the row and with pairs kept apart to depth 1 (`ROW=`, `WORD:i:j`, `PAIRS=1`), but without
+`CALLER>WORD` and deeper pairs. Where both take a program they have always written the same bytes; `check.sh bta` compares them on 26, among them
+
+| | interactions |
+|---|---|
+| `mix.fs` | 249M |
+| the row toy (`toys.fs`) | 29M |
+| `tsk.fs`'s interpreter (`tski.fs`) | 317M |
+| `bta.fs` itself, with no memo points | 4.95G |
+
+So, given the nets of `bta.fs` and `cog1`, there is no Python between `mix.fs`'s source and `cog1`, nor between the interpreter's source and its
+compiler: `check.sh toy` and `tsk` start from `bta.fs`'s annotations. Python still makes the first `cog1` (the chain above), the program
+texts the compilers read, and the annotations `check.sh bta` compares with.
 
 - The parser and the effect check are `tsk.fs`'s, so `bta.fs` refuses what `tsk` refuses, also in words that are never called: a word used before
-  its definition or DEFER, a missing SKEY. `bta.py` looks only at what MAIN reaches, and takes such programs. What `tsk` lets pass (a `."` or an IF that is not closed, a second `--` in
-  an effect), `bta.fs` does too.
-- Both refuse a MAIN that is not `( -- )` or is a memo point, a SKEY that is not `( -- c )`, and a call of a word that never returns, even in an arm
-  that a constant flag rules out.
-- A word may have at most 8 inputs and 8 outputs (`refused/limit-inputs.fs`); `bta.py` has no such limit.
-- The table has an entry for each (word, signature). A signature is one number, so an entry is cheap to copy. Every variant is walked in turn until nothing changes.
-  That is slow on long chains of calls: 160 words, each calling the one before, take 736M interactions, 320 take 5.5G (about the cube).
+  its definition or DEFER, a use of SKEY where it is not defined. `bta.py` looks only at what MAIN reaches, and takes such programs. What `tsk` lets pass (a `."` or an IF that is not closed, a second `--` in
+  an effect), `bta.fs` does too, where `bta.py` refuses or stops with a Python error.
+- Both refuse a MAIN that is not `( -- )` or is a memo point, a SKEY or a word of `ROW=` with another effect than it must have, any use of the row as a value, and a call of a
+  word that never returns, even in an arm that a constant flag rules out. `refused/` has a program for each refusal.
+- `bta.fs`'s messages do not say in which word the fault is; `bta.py`'s mostly do.
+- A word that is called may have at most 8 inputs and 8 outputs (`refused/limit-inputs.fs`); `bta.py` has no such limit.
+- The table has an entry for each word, signature and number of slots held over the row. All but the word is one number, so an entry is cheap to copy. Every variant is walked in turn,
+  in `bta.py`'s order, until nothing changes. That is slow on programs of many words: a chain of 80 words, each calling the one before, takes about 210M interactions, one of 160 takes 1.3G; 80 words that MAIN calls in turn cost as much as the chain of 80. In the size of one body the cost is linear.
 - The shuffles are found depth first with a growing bound, which needs no set of states seen and finds the same code as `bta.py`'s
-  breadth-first search. It stops at 6 steps and does not use PAIR, so it refuses some programs `bta.py` takes: `refused/limit-lift.fs`, where an IF's arm
-  must make dynamic a static value that lies under three dynamic ones, and its own source, if no memo points are given.
-- Variants are numbered as they are met, now in `bta.py` too. (They were sorted by name.) That changed `cog1`'s size from 552,318 to 552,336 bytes.
+  breadth-first search. It stops at 6 steps, so it refuses some programs `bta.py` takes (`refused/limit-steps.fs`). PAIR is tried if a pair must be built, or if 4 or more different values must be kept once what both stacks have at the bottom
+  is set aside: something must be done to the lowest of them, with at most two above it, so without PAIR one would be lost.
+- An IF's arms must agree at the end, and a pair kept apart in one arm may have to be built there. So the text of the first arm is put by until the second has been walked.
+- Variants are numbered as they are met, now in `bta.py` too. (They were sorted by name.)
 
-On 1,190 programs of two reviews, most of them random (not in the repository), with any `PAIRS` dropped: 978 gave the same annotations; both refuse 115; `bta.fs` alone refuses
-59 that need a shuffle with PAIR or of more than 10 steps, 31 that underflow in a word MAIN does not reach (without those words, the annotations are the same) and 2 with a word used before its definition; it alone takes 5
-with malformed text or memo points. No program got two different annotations. Writing it also showed that `bta.py` dropped an IF's arm that never returns, without a word, and so changed what the program did. `bta.py` now refuses such arms, and stack underflow.
+Writing it showed two faults in `bta.py` that no test had seen, since every specializer follows the same annotations:
+
+- it dropped an IF's arm that never returns, without a word. It now refuses such arms;
+- with `PAIRS`, a word's result can be static in an early round and a pair in a later one. Their join is dynamic, one value, but the body still left two entries, and the
+  residual took the wrong one apart (`cases/shape.fs`). Now the body ends by building the pair. No annotation used in rungs 3 and 4 changed.
+
+Random programs (the generators are not in the repository):
+
+- 1,650 well-typed programs with a row and pairs, each with and without `PAIRS=1`, 3,300 runs: no two annotations differed, and in the 2,832 runs that gave a residual (`mix.fs`'s) it printed what the program
+  does, on two inputs. The specializer refused 323 (`// error 5`: the arms of a dynamic IF leave different static values), both analyses 131, and `bta.fs` alone 14, for words with more than 8 inputs or outputs. These programs have no recursion and no static input.
+- 1,190 older programs without a row, most of them random, with `PAIRS=1`: 962 gave the same annotations and none different ones. `bta.fs` alone refuses 33, for an underflow in a word MAIN does not reach or a word used before its definition, and alone takes 5 with malformed text or
+  points. Here `bta.py`'s search was held to `bta.fs`'s 6 steps, as its own takes too long on some.
+- The review's own generators, with recursion, static input, rows and shapes that change between rounds: wherever both analyses were run and took the program (about 1,300 were given to both) the bytes were the same, and
+  wherever there was a residual (about 1,700 programs) it did what the program does. Memo points that take the row were hardly among them.
 
 ## What the tests can see
 
-The toy, the 63 programs and `tsk.fs` all passed with that wrong `mix.fs`. So `check.sh small` runs 17 small
+The toy, the 63 programs and `tsk.fs` all passed with that wrong `mix.fs`. So `check.sh small` runs 22 small
 subjects (`cases/`) by four routes: `mix.fs`, `tl.fs`, the compiler `cog1` makes, and, but for the 4 that must be
-refused, `tlmix.py`. It also runs 8 of the residuals beside their subjects. `mutate.py` measures what they see: it forces each IF of
-`mix.fs` to each side, 208 mutants. The cases see 199, and the toy one more (a row's width). Nothing sees the other 8.
+refused, `tlmix.py`. It also runs 13 of the residuals beside their subjects. `mutate.py` measures what they see: it forces each IF of
+`mix.fs` to each side, 208 mutants. The cases see 200. Nothing sees the other 8.
 By reading, they cannot change an output: three only cost more (an entry copied that could be moved, twice; memo keys
 compared without their hashes), one weakens the hash, one runs an empty plan, and three are cases that do not arise (lists of static values of different
 lengths, two variants with one hash and the same values, a memo variant that is not in the program). Other kinds of mistake were not tried this way.
 
-`mutate.py bta` does the same to the analysis part of `bta.fs`, 210 mutants, with the cases without PAIRS, `refused/` and `mix.fs`. They see 193. Of the other 17,
-10 are in the shuffle search (what it trims first, its limit of 7 values), where the review's random programs saw nothing either; 3 concern arms not yet known to return, before the
-last round; 2 only cost more; one changes which of two errors is printed; one needs an input with no `;` at all. That none of them can change an annotation is not proved.
+`mutate.py bta` does the same to the analysis part of `bta.fs`, 420 mutants, with the cases without `PAIRS=2`, `refused/` and `mix.fs`. They see 393. Of the other 27,
+10 are in the shuffle search (what it trims first, its limit of 7 values, when it tries PAIR), 7 only do work whose result is not used, and 2 concern a primitive such as EMIT applied to a whole pair, which goes wrong
+anyway. The rest are cases that no test brings about. That none of them can change an annotation is not proved.
 
 The review also compared `mix.fs` with `tl.fs` on about 900 random programs, and generated compilers with `mix.fs` on
 some of them and on three small interpreters. All agreed, but for ill-typed programs (below).
@@ -107,9 +129,8 @@ some of them and on three small interpreters. All agreed, but for ill-typed prog
 - A subject that goes wrong on static data is not always refused with `// error n`. A static `/MOD` by zero stops
   the run part way through the output, as in `tl.fs`. An IF on a static pair fails in `tl.fs` and the compilers, and in `mix.fs` runs
   out of memory. A subject that reads static input for ever, past its end, is not stopped.
-
-- The row toy and `tsk.fs`'s interpreter need the row and `PAIRS=1`, so their annotations still come from `bta.py`, in Python.
-  So does the outer of step 1; `cog1` and all it makes are written by L0 programs.
+- An annotated program may still fail later. A recursion that only a dynamic IF ends, through a word that is not a memo point, is unfolded for ever, and `mix.fs` runs out of memory. A row closed while it has values in it, popped when empty, or given
+  wrong widths (`WORD:i:j`) gives a residual that `tsk` refuses.
 - Run directly, `mix.fs` takes 5.8 times `tl.fs`'s interactions on the toy. The likely cause is that it copies the
   program at each item; a generated compiler has the program static. The ratio is the toy's: on a pattern matcher
   with a long pattern `mix.fs` is the faster (1.8 s against 61 s at 400 characters), as `tl.fs`'s time there grows faster than the pattern.
@@ -117,6 +138,6 @@ some of them and on three small interpreters. All agreed, but for ill-typed prog
   `tl.fs` in its place gives the toy's compiler, byte for byte `cog1`'s, in 66.9G interactions and 25 minutes; `cog1` takes 87.5M, 1.3 s. So the speed ratio
   LADDER.md asks for is about 760 on the toy. For `cog1` itself it is not measured: `tl.fs` on `mix.fs` twice was stopped
   after more than an hour, with 7 hours or more expected from the toy's ratio.
-- `cogen` takes what `bta.py` takes: the memo points are given by hand, and a subject marks its static input
+- `cogen` takes what the analysis takes: the memo points are given by hand, and a subject marks its static input
   (`SKEY`) and its object stack (a row).
 - The compilers write L0, not nets; `tsk` compiles what they write.
