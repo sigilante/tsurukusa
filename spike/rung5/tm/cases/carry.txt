@@ -1,4 +1,4 @@
 \ static: IB3RG0LI17W1G:W0LG4;
 \ dynamic: 111.
-\ want: 1000B
+\ want: 1000
 \ The same: a carry past the left end, where the tape is blank.

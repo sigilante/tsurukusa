@@ -1,6 +1,7 @@
 \ spec: READ,WALK
 \ static: 
 \ dynamic: abc.
+\ want: cba
 \ Step 0: a dynamic list, read by KEY up to a full stop, built with tagged pairs, then walked back with an IF on the tag.
 : SKEY ( -- c ) KEY ;
 : NIL ( -- l ) 0 0 PAIR 0 SWAP PAIR ;

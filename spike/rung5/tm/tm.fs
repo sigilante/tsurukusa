@@ -3,7 +3,8 @@
 \ one instruction after another to a semicolon: R (right), L (left), Wa (write a), Gn (goto n), Ian (if a goto n), where
 \ n is one character, the instruction's index plus 48 (so 0 is the first). The tape is dynamic, read by KEY to a full
 \ stop: Left holds the symbols left of the head, nearest first; Right the scanned symbol and those after it. Past either
-\ end the tape is blank, B. Running off the end of the program halts, printing Right.
+\ end the tape is blank, B. Running off the end of the program halts, printing Right: the
+\ blanks written are printed; moving or testing past the end does not add one.
 : SKEY ( -- c ) KEY ;
 : NIL ( -- l ) 0 0 PAIR 0 SWAP PAIR ;
 : CONS ( h t -- l ) PAIR 1 SWAP PAIR ;
@@ -24,7 +25,9 @@
 : RIGHT ( T -- T ) UNPAIR FIRST ROT CONS SWAP PAIR ;
 : LEFT ( T -- T ) UNPAIR SWAP FIRST ROT CONS PAIR ;
 : WRITE ( T a -- T ) SWAP UNPAIR FIRST DROP ROT SWAP CONS PAIR ;
-: SCAN ( T -- T s ) UNPAIR FIRST DUP ROT CONS SWAP -ROT PAIR SWAP ;
+\ The scanned symbol, Right unchanged (a blank past the end is not added to it, as in the book).
+: PEEK ( l -- l s ) NIL? IF 66 ELSE UNCONS OVER -ROT CONS SWAP THEN ;
+: SCAN ( T -- T s ) UNPAIR PEEK -ROT PAIR SWAP ;
 : READ ( -- l ) KEY DUP 46 = IF DROP NIL ELSE READ CONS THEN ;
 : WALK ( l -- ) NIL? IF DROP ELSE UNCONS SWAP EMIT WALK THEN ;
 : HALT ( T -- ) UNPAIR SWAP DROP WALK ;

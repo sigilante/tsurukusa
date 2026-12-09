@@ -12,12 +12,12 @@ f=$1; k=${2:-$1}; c=$(basename $k); c=${c%.*}; s=$O/$(basename $f .fs)-$c
 die() { echo "FAIL $c: $*"; exit 1; }
 h() { sed -n "s/^\\\\ $1: //p" $k | tr -d '\n'; }
 go() { # memcap runs its command in the background, so the input is redirected inside it
-  ${TIMEOUT:-gtimeout} ${RUNCAP:-300} ${MEMCAP-memcap} sh -c '"$0" run "$1" < "$2"' "$IVM" "$1" "$2" > "$3" 2> "$3.st" || die "$1: $(tail -1 "$3.st")"
+  ${MEMCAP-memcap} ${TIMEOUT:-gtimeout} ${RUNCAP:-300} sh -c '"$0" run "$1" < "$2"' "$IVM" "$1" "$2" > "$3" 2> "$3.st" || die "$1: $(tail -1 "$3.st")"
   ! grep -q '^// error' "$3" || die "$1: $(head -1 "$3")"; }
 tsk() { "$IVM" run --no-stats $B < $1.fs > $1.iv; [ -s $1.iv ] && ! grep -q '^//' $1.iv || die "$1.fs does not compile: $(head -1 $1.iv)"; }
 tot() { awk '/Total/ {gsub(/_/, "", $2); print $2}' "$1"; }
-[ -s $O/cog1.iv ] && [ $O/cog1.iv -nt $R4/cog1.fs ] || { command cp -f $R4/cog1.fs $O/cog1.fs; tsk $O/cog1; }
-[ -s $O/bta.iv ] && [ $O/bta.iv -nt $R4/bta.fs ] || { command cp -f $R4/bta.fs $O/bta.fs; tsk $O/bta; }
+[ -s $O/cog1.iv ] && [ $O/cog1.iv -nt $R4/cog1.fs ] && [ $O/cog1.iv -nt $B ] || { command cp -f $R4/cog1.fs $O/cog1.fs; tsk $O/cog1; }
+[ -s $O/bta.iv ] && [ $O/bta.iv -nt $R4/bta.fs ] && [ $O/bta.iv -nt $B ] || { command cp -f $R4/bta.fs $O/bta.fs; tsk $O/bta; }
 spec=$(sed -n "s/^\\\\ spec: //p" $f | tr -d "\n"); h static > $s.in; h dynamic > $s.dyn
 { echo "$spec ;" | tr , ' '; cat $f; } > $s.bin; go $O/bta.iv $s.bin $s.ann
 python3 $R/bta.py $f "$spec" --enc > $s.py 2> $s.py.err || die "bta.py: $(tail -1 $s.py.err)"

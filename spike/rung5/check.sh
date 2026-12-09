@@ -17,10 +17,13 @@ a=$(tot out/tm-first0.out.st) b=$(tot out/tm-first0-pad.out.st) i=$(tot out/tm-f
 echo "ok   padding: compiled $a then $b interactions; interpreted $i then $j"
 mkdir -p out/scale
 for n in 20 40 80; do
-  t=$(printf "%${n}s" | tr ' ' 1)0 l=$(printf "%${n}s" | sed 's/ /cn/g')n
+  # the list alternates nil and (nil . nil), so that its reverse differs from it
+  t=$(printf "%${n}s" | tr ' ' 1)0 l=$(printf "%$((n / 2))s" | sed 's/ /cnccnn/g')n r=$(printf "%$((n / 2))s" | sed 's/ /ccnncn/g')n
   sed "s/^\\\\ dynamic: .*/\\\\ dynamic: $t./; s/^\\\\ want: .*/\\\\ want: 1/" tm/cases/first0.txt > out/scale/first0-$n.txt
-  sed "s/^\\\\ dynamic: .*/\\\\ dynamic: $l/; s/^\\\\ want: .*/\\\\ want: $l/" while/cases/reverse.txt > out/scale/reverse-$n.txt
-  ./go.sh tm/tm.fs out/scale/first0-$n.txt > /dev/null && ./go.sh while/while.fs out/scale/reverse-$n.txt > /dev/null || exit 1
+  sed "s/^\\\\ dynamic: .*/\\\\ dynamic: $l/; s/^\\\\ want: .*/\\\\ want: $r/" while/cases/reverse.txt > out/scale/reverse-$n.txt
+  for x in "tm/tm.fs out/scale/first0-$n.txt" "while/while.fs out/scale/reverse-$n.txt"; do
+    o=$(./go.sh $x) || { echo "$o"; exit 1; }
+  done
 done
 for c in tm-first0 while-reverse; do for w in out ref; do
   x=$(tot out/$c-20.$w.st) y=$(tot out/$c-40.$w.st) z=$(tot out/$c-80.$w.st)   # go.sh writes out/<subject>-<case>.*
