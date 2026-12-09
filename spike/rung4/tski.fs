@@ -9,6 +9,8 @@
 \ - N-EVAL is the number domain's evaluator alone, and GO without RUN compiles nothing, so this is
 \   tsk.fs the interpreter, not tsk.fs the compiler.
 \ Words MAIN no longer reaches (the compiler's) are left in; bta.fs does not annotate them.
+\ Each word defined here is one of tsk.fs's, defined again, but for these new ones (build.sh checks):
+\ new: SKEY ONIL OPUSH OPOP OEND LOOK-OUTS N-OUTS N-IO N-EVAL SUB CALLEE N-EVAL-ITEM
 
 \ The source is static input.
 : SKEY ( -- c ) KEY ;

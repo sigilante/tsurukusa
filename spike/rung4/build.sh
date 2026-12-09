@@ -25,6 +25,13 @@ tot() { awk '/Total/ {gsub(/_/, "", $2); print $2}' "$1.st"; }
 ann() { # program memo-points output
   { echo "$2 ;" | tr , ' '; cat "$1"; } > $O/in.txt; run $O/bta.iv $O/in.txt "$3"; }
 
+# tski.fs's words are tsk.fs's, defined again, but for those it names as new: a word tsk.fs renamed would
+# otherwise make its override a new word nothing calls
+new=" $(sed -n 's/^\\ new: //p' tski.fs) "
+for w in $(sed -n 's/^: \([^ ]*\) .*/\1/p; s/^DEFER \([^ ]*\) .*/\1/p' tski.fs | sort -u); do
+  case "$new" in *" $w "*) ! grep -q "^\(: \|DEFER \)$w " ../../tsk.fs || die "tski.fs: $w is named new, but tsk.fs has it";;
+  *) grep -q "^: $w " ../../tsk.fs || die "tski.fs: $w is not one of tsk.fs's words, nor named new";; esac
+done
 run $T bta.fs $O/bta.iv
 ann mix.fs "$SPEC" $O/mix.txt
 run $T cog1.fs $O/cog1.iv
