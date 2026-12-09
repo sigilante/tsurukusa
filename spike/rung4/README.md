@@ -151,6 +151,34 @@ Going the other way, from no points and adding each word named, gives for `mix.f
   and finished, and no accepted one that ran away on a loop with no static exit. On 799 random programs of mine, 499 of them with about half their memo points taken away, the two analyses named the same word wherever both got that far. They refused 91 for a loop: 79 ran away, 7 finished, and 5 were refused by the
   specializer for another reason. The 4 of those 7 that were looked at have a loop that the static values never reach. One program ran away that was not refused.
 
+## Loops with a static exit: a prototype
+
+`../rung3/two/descent.py`, in Python only, looks for the loops the check above lets pass: those with a static exit that may never be taken, as in an interpreter
+(`BODY`, `CALLEE`) unfolding a recursive program. It is size-change termination (Lee, Jones and Ben-Amram, POPL 2001) on `bta.py`'s annotated variants: a loop
+of unfolded calls is suspect unless, each time round, some measure of the static values shrinks. The measures are a number's value (taking a positive constant
+it is known to be no smaller than, from a static IF; dividing by more than 1), the size of a pair (built from disjoint parts with fewer new nodes than are left out), the sizes of all
+the static values together, and the static input (SKEY). Summaries of the words called carry these, with up to 8 alternatives, and a static IF on a known flag takes one arm.
+The file's docstring says more. `descent/check.sh` reruns all but the last row of what follows.
+
+| | flagged |
+|---|---|
+| `mix.fs`, the row toy, `toyra.fs`, `toyra-nc.fs`, `tsk.fs`'s interpreter, with their memo points; `mix.fs` without `MKZ` | nothing |
+| `mix.fs` without `BODY`, the toy and `tsk.fs`'s interpreter without `CALLEE` | the loop through it |
+| 13 small loops (`descent/`): 7 that run away, 6 that end | the 7 that run away, and one that ends: it counts up to a bound |
+| 654 random programs that both analyses take, with half their memo points taken away (the generator is not kept) | nothing; none ran away |
+
+- It can be wrong both ways, so it would be a warning, not a refusal. It is not in `check.sh`, nor in `bta.fs`.
+- `tsk.fs`'s interpreter needed most of the machinery: a definition's lookup rebuilds the list it walks, so a size may be a bound on a part of a parameter; a pair
+  built in a body is remembered whole; and the fixpoint is run again from nothing, folding from the start the summaries it had to fold, which otherwise keep what was
+  joined into them before their callees' summaries were as precise as they became.
+- It trusts that SKEY does not read past the end of its input, and that a static value is a finite pair. A memo point's call ends any loop through it,
+  though a memo point given ever new static values is still unfolded for ever (`up-forever.fs` with `L` as its memo point).
+- Counting up to a bound is not a measure, nor is anything that depends on the arithmetic of numbers beyond these rules. Seen flagged though they end:
+  counting down to a bound other than 0, a counter and its bound as two parameters, Euclid's algorithm, and `1 -` or `2 /MOD` moved into a word of its own.
+- A review found it passing a loop that runs away (`joined-bound.fs`): joining alternatives kept "equal to parameter i" where only "no larger" held, so a
+  test of i vouched for the join. The join now says only "no larger". Other such holes are not ruled out.
+- On `bta.fs` with its 80 points it flags the parser's loops, whose class of a token is static though the token is not: the specializer would refuse that anyway.
+
 ## What the tests can see
 
 The toy, the 63 programs and `tsk.fs` all passed with that wrong `mix.fs`. So `check.sh small` runs 23 small
