@@ -87,12 +87,15 @@ The compiler of `tsk.fs`'s interpreter beside rung 3's, which `mix.py` made in 7
 |---|---|
 | `mix.fs` | 255M |
 | the row toy (`toys.fs`) | 30M |
-| `tsk.fs`'s interpreter (`tski.fs`) | 325M |
-| `bta.fs` itself, with 80 memo points | 3.42G |
+| `tsk.fs`'s interpreter (`tsk.fs`, then `tski.fs`) | 490M |
+| `bta.fs` itself, with 81 memo points | 3.52G |
 
 So there is no Python between `mix.fs`'s source and `cog1`, nor between the interpreter's source and its compiler ("The seed", above);
 `check.sh toy` and `tsk` start from `bta.fs`'s annotations too. Python still makes what the checks compare with, and the program texts the toy's compiler
-reads. (The compiler of `tsk.fs`'s interpreter reads the source itself, with `RUN` after it.) `tski.fs` is in the repository, but `mktski.py` made it from `tsk.fs`.
+reads. (The compiler of `tsk.fs`'s interpreter reads the source itself, with `RUN` after it.) `tsk.fs`'s interpreter is `tsk.fs` followed by `tski.fs`, a short file of later definitions (a word defined again replaces its body
+for every caller): the reader's `SKEY`, the object stack's words, and the interpreter's call, IF and evaluator restated. `bta.fs`
+annotates only what MAIN reaches, so the compiler words left in cost it time (490M interactions, against 325M for rung 3's
+`mktski.py` copy, which left them out) but change nothing in its output.
 
 - The parser and the effect check are `tsk.fs`'s, so `bta.fs` refuses what `tsk` refuses, also in words that are never called: a word used before
   its definition or DEFER, a use of SKEY where it is not defined. `bta.py` looks only at what MAIN reaches, and takes such programs. What `tsk` lets pass (a `."` or an IF that is not closed, a second `--` in

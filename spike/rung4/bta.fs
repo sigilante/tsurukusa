@@ -226,11 +226,30 @@ DEFER CK ( K items -- K )
 \ Check the definition just parsed (the head of defs) against the dictionary.
 : CHK ( mode defs nid A -- mode defs nid A )
   PAIR SWAP UNCONS OVER SWAP CONS -ROT SWAP TL2@ ROT CHECK-E 2 * -ROT PAIR -ROT + SWAP UNPAIR UNPAIR ;
+\ A name defined again (tsk.fs): the later body replaces the earlier one for every caller, so
+\ the effect must be the same.
+: EKEY ( e -- k ) UNPAIR NIP UNPAIR NIP UNPAIR SWAP 65536 * SWAP UNPAIR DROP + ;
+\ The newest entry of d against the older one of its name: 0 none, 1 the same effect, 2 another
+\ (an error, printed).
+: SAME-EFF ( d -- k )
+  UNCONS SWAP H@ ROT FIND
+  IF EKEY SWAP H@ SWAP EKEY ROT =
+    IF DROP 1 ELSE ." // error: `" .STR ." ` is defined again with another effect" NL 2 THEN
+  ELSE DROP DROP 0 THEN ;
+: REDEF ( mode defs nid A -- mode defs nid A k ) TL1@ SAME-EFF ;
+\ The list without its entry of this id (there is at most one).
+: REMOVE-ID ( l id -- l )
+  SWAP NIL? IF NIP
+  ELSE UNCONS -ROT T1@ ROT 2DUP =
+    IF DROP DROP DROP ELSE NIP ROT SWAP REMOVE-ID CONS THEN
+  THEN ;
+\ The body just defined replaces the earlier one in defs.
+: DROP-OLD ( mode defs nid A -- mode defs nid A ) ROT UNCONS SWAP T1@ ROT SWAP REMOVE-ID CONS -ROT ;
 \ RUN ends the source and selects the interpreter; what follows it is the program's input.
 : PTOP ( mode defs nid A -- mode defs nid A )
   NEXT NIL? IF DROP
-  ELSE S-COLON TOK= IF DROP DEF CHK PTOP
-    ELSE S-DEFER TOK= IF DROP HEAD DROP PTOP
+  ELSE S-COLON TOK= IF DROP DEF REDEF DUP 2 = IF DROP ERR+ ELSE IF DROP-OLD THEN THEN CHK PTOP
+    ELSE S-DEFER TOK= IF DROP HEAD DROP REDEF 2 = IF ERR+ THEN PTOP
       ELSE S-RUN TOK= IF DROP RUNFLAG
         ELSE ." // error: `" .STR ." ` outside a definition" NL ERR+ PTOP
   THEN THEN THEN THEN ;
