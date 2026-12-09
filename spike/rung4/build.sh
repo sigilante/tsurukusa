@@ -1,6 +1,7 @@
 #!/bin/sh
 # Rung 4 without Python, and without rung 3's outputs (README.md, "The seed"). It starts from boot/tsk.iv, the
-# sources (bta.fs, mix.fs, ../rung3/two/tski.fs, tsk.fs) and the seed cog1.fs, a compiler generator in L0.
+# sources (bta.fs, mix.fs, tsk.fs, and tski.fs, whose later definitions make tsk.fs its own interpreter) and the seed
+# cog1.fs, a compiler generator in L0.
 #   ./build.sh          cog1.fs, given bta.fs's annotations of mix.fs, writes cog1.fs; given those of tsk.fs's
 #                       interpreter it writes a compiler; that compiler makes a tsk from tsk.fs; that tsk
 #                       writes boot/tsk.iv from tsk.fs, and its own net from its own source
@@ -32,7 +33,7 @@ all)
   run $O/cog1.iv $O/mix.txt $O/cog1.fs
   cmp cog1.fs $O/cog1.fs || die "cog1.fs does not write itself from mix.fs (if mix.fs has changed: ./build.sh seed)"
   echo "ok   cog1.fs writes itself from mix.fs: $(tot $O/cog1.fs) interactions"
-  ann ../rung3/two/tski.fs "$TSKI" $O/tski.txt
+  cat ../../tsk.fs tski.fs > $O/tski.fs; ann $O/tski.fs "$TSKI" $O/tski.txt
   run $O/cog1.iv $O/tski.txt $O/comp.fs; run $T $O/comp.fs $O/comp.iv
   echo "ok   a compiler from tsk.fs's interpreter: $(tot $O/comp.fs) interactions"
   { cat ../../tsk.fs; echo; echo RUN; } > $O/in.txt

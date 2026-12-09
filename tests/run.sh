@@ -2,7 +2,8 @@
 # Usage: tests/run.sh   (VINE, IVM: paths to the binaries; default: on PATH)
 # Compiles each tests/*.fs with the seed, refuses any compile error, runs the net on ivm
 # (stdin from NAME.in if present), and compares stdout with NAME.out. A test with NAME.err
-# must instead be refused: that message, and no net (no line outside // comments).
+# must instead be refused: that message, and no net (no line outside // comments). A test with
+# NAME.tskonly is L0 the seed does not know; tests/boot.sh checks it against tsk.
 set -u
 VINE=${VINE:-vine}
 IVM=${IVM:-ivm}
@@ -15,6 +16,7 @@ trap 'command rm -rf "$tmp"' EXIT
 fail=0
 for t in tests/*.fs; do
   n=$(basename "$t" .fs)
+  if [ -f "tests/$n.tskonly" ]; then echo "known $n: tsk only ($(cat "tests/$n.tskonly"))"; continue; fi
   "$VINE" run seed/tsk0.vi --no-stats < "$t" > "$tmp/$n.iv" 2>&1
   if [ -f "tests/$n.err" ]; then
     # A program the seed must refuse, with the message in NAME.err.

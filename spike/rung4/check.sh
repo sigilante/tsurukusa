@@ -28,14 +28,15 @@ IVM=${IVM:-ivm}
 R=../rung3/two
 B=../../boot/tsk.iv
 O=out; mkdir -p $O
+cat ../../tsk.fs tski.fs > $O/tski.fs                       # tsk.fs's interpreter (tski.fs)
 . ./points.sh
 tot() { awk '/Total/ {gsub(/_/, "", $2); print $2}' "$1"; }
 die() { echo "FAIL $*"; exit 1; }
 tsk() { "$IVM" run --no-stats $B < $1.fs > $1.iv; [ -s $1.iv ] && ! grep -q '^//' $1.iv || die "$1.fs does not compile: $(head -1 $1.iv)"; }
 run() { # net input output: the interactions go to output.st
-  gtimeout ${RUNCAP:-900} ${MEMCAP-memcap} sh -c '"$0" run "$1" < "$2"' "$IVM" "$1" "$2" > "$3" 2> "$3.st" || die "$1 on $2: $(tail -1 "$3.st")"
+  ${MEMCAP-memcap} gtimeout ${RUNCAP:-900} sh -c '"$0" run "$1" < "$2"' "$IVM" "$1" "$2" > "$3" 2> "$3.st" || die "$1 on $2: $(tail -1 "$3.st")"
   [ -s "$3" ] && ! grep -q '^// error' "$3" || die "$1 on $2: $(head -1 "$3")"; }
-py() { gtimeout 600 ${MEMCAP-memcap} python3 $R/tlmix.py mix.fs $SPEC $1 > $2 2> $2.err || die "tlmix.py: $(tail -1 $2.err)"; }
+py() { ${MEMCAP-memcap} gtimeout 600 python3 $R/tlmix.py mix.fs $SPEC $1 > $2 2> $2.err || die "tlmix.py: $(tail -1 $2.err)"; }
 toys() { for f in $R/out/s7/l-*.fs; do c=$(basename $f .fs); echo ${c#l-}; done; }
 cog() { [ -s $O/cog1.iv ] && cmp -s $O/ann-mix.txt $O/ann-cog.txt || die "$1: run cogen first (mix.fs has changed, or cogen has not passed)"; }
 need() { for f in "$@"; do [ -s $f ] || { echo "missing $f: run rung 3's checks first (see the top of this script)"; exit 2; }; done; }
@@ -120,7 +121,7 @@ bta() {
   same mix.fs $SPEC $O/bta-mix.txt; i=$(tot $O/bta-mix.txt.st)
   same ../rung3/toyra-nc.fs READ $O/bta-out.txt; same ../rung3/toyra.fs READ,EVAL,CONCAT $O/bta-out.txt
   same $R/toys.fs $TOYS $O/bta-toys.txt
-  same $R/tski.fs $TSKI $O/bta-tski.txt
+  same $O/tski.fs $TSKI $O/bta-tski.txt
   same bta.fs "$BTAP" $O/bta-self.txt
   for f in cases/*.fs; do m=$(sed -n 's/^\\ spec: //p' $f); case $m in *PAIRS=2*) ;; *) same $f "$m" $O/bta-out.txt;; esac; done
   for f in refused/*.fs; do
@@ -129,13 +130,13 @@ bta() {
     case $f in */limit-*) [ $r = 0 ];; *) [ $r != 0 ] && ! grep -q Traceback $O/bta-py.err;; esac || die "bta: bta.py on $f: exit $r"
     ann $f "$m" $O/bta-out.txt; [ "$(head -1 $O/bta-out.txt)" = "$(sed -n '1s/^\\ //p' $f)" ] && ! grep -qv '^// error' $O/bta-out.txt || die "bta: $f: $(head -1 $O/bta-out.txt)"; e=$((e + 1))
   done
-  [ "$n $e" = "27 40" ] || die "bta: $n programs and $e refused, not 27 and 40"
+  [ "$n $e" = "27 41" ] || die "bta: $n programs and $e refused, not 27 and 41"
   run $O/cog1.iv $O/bta-mix.txt $O/cog3.fs; cmp $O/cog1.fs $O/cog3.fs || die "bta: cog1 from bta.fs's annotations"
   echo "ok   bta: $n programs' annotations are bta.py's, interactions: mix.fs $i, the row toy $(tot $O/bta-toys.txt.st), tsk.fs's interpreter $(tot $O/bta-tski.txt.st), bta.fs $(tot $O/bta-self.txt.st); $e refused; cog1 reproduces itself from them"
 }
 tski() {
   need $R/out/tsk/self.txt $R/out/tsk/selfc.fs $R/out/tsk/c-c-fib.fs
-  cog tsk; tsk_bta; ann $R/tski.fs $TSKI $O/bta-tski.txt
+  cog tsk; tsk_bta; ann $O/tski.fs $TSKI $O/bta-tski.txt
   run $O/cog1.iv $O/bta-tski.txt $O/tskc.fs; tsk $O/tskc
   n=0 a=0 b=0
   for f in $R/out/tsk/src/*.txt; do
