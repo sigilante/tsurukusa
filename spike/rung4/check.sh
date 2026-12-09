@@ -1,9 +1,9 @@
 #!/bin/sh
-# Rung 4 (README.md): mix.fs, the compiler generators made from it, and the fixpoint.
+# Rung 4 (README.md): mix.fs, the compiler generators made from it, and the fixpoint. (build.sh is the part without Python.)
 #   ./check.sh first    mix.fs's first projections are tl.fs's, byte for byte (the row toy, 11 programs)
 #   ./check.sh cogen    cog0 = tlmix.py(mix.fs, mix.fs); cog1 = cog0(mix.fs), the same definitions;
 #                       the test: cog1(mix.fs) is cog1, byte for byte; and that the test can fail: cog1
-#                       with one token changed does not reproduce itself
+#                       with one token changed does not reproduce itself; and the seed cog1.fs is that cog1
 #   ./check.sh toy      cog1(toy) is tlmix.py(mix.fs, toy); that compiler's output is tl.fs's on the 11
 #   ./check.sh small    the small subjects of cases/, chosen so that forcing an IF of mix.fs to one side changes
 #                       some output (README.md): mix.fs's residual is tl.fs's, byte for byte, and tlmix.py's
@@ -16,7 +16,7 @@
 #                       toyra-nc.fs and toyra.fs, the row toy, tsk.fs's interpreter, bta.fs, and the cases without PAIRS=2; it refuses the programs of
 #                       refused/, as bta.py does (but for limit-*, which bta.py takes); and cog1, given bta.fs's annotations of mix.fs, writes cog1
 #   ./check.sh all      first, cogen, toy, small, bta, tsk (all but first need cogen's output, for this mix.fs)
-# "mix.fs" as an argument is its annotations, from bta.py with the memo points SPEC below.
+# "mix.fs" as an argument is its annotations, from bta.py with the memo points SPEC of points.sh.
 # "The same definitions": cmpdefs.py. Every mode needs python3, if only for that. Needs IVM (the ivm binary, built from Vine; see the top README),
 # gtimeout (GNU timeout) and memcap (a local wrapper that caps a job's memory; MEMCAP= for none). A run is
 # stopped after RUNCAP seconds (900). All of it takes about 9 minutes, 0.7 GB.
@@ -28,7 +28,7 @@ IVM=${IVM:-ivm}
 R=../rung3/two
 B=../../boot/tsk.iv
 O=out; mkdir -p $O
-SPEC=REVONTO,.,LIFT,SV=,SVS=,SVH,SVSH,MLOOK,MKZ,BODY,DRIVE,.XS,.CODE,.DEFS,.DEFERS
+. ./points.sh
 tot() { awk '/Total/ {gsub(/_/, "", $2); print $2}' "$1"; }
 die() { echo "FAIL $*"; exit 1; }
 tsk() { "$IVM" run --no-stats $B < $1.fs > $1.iv; [ -s $1.iv ] && ! grep -q '^//' $1.iv || die "$1.fs does not compile: $(head -1 $1.iv)"; }
@@ -65,6 +65,7 @@ n;ba
 }' $O/cog1.fs > $O/bad.fs; cmp -s $O/cog1.fs $O/bad.fs && die "cogen: no token changed"
   tsk $O/bad; gtimeout 300 "$IVM" run --no-stats $O/bad.iv < $O/ann-mix.txt > $O/bad2.fs 2> /dev/null
   cmp -s $O/bad.fs $O/bad2.fs && die "cogen: a changed cog1 reproduces itself too"
+  cmp $O/cog1.fs cog1.fs || die "cogen: the seed cog1.fs is not this cog1 (./build.sh seed makes a new one)"
   command cp -f $O/ann-mix.txt $O/ann-cog.txt
   echo "ok   cogen: cog1(mix.fs) is cog1, $(wc -c < $O/cog1.fs) bytes, $(tot $O/cog2.fs.st) interactions"
 }
@@ -108,7 +109,6 @@ small() {
   [ "$n $e $d" = "22 4 13" ] || die "small: $n cases, $e errors, $d run; not 22, 4, 13"
   echo "ok   small: $n cases, $e of them errors, as tl.fs's and the compilers'; $((n - e)) as tlmix.py's; $d residuals run"
 }
-TOYS=READ,CALLEE:2:3,ROW=S0/PUSH/POP/S-END,PAIRS=1 TSKI=CALLEE:3:4,ROW=ONIL/OPUSH/OPOP/OEND,PAIRS=1
 tsk_bta() { command cp -f bta.fs $O/bta.fs; tsk $O/bta; }
 ann() { # program memo-points output: by bta.fs
   { echo "$2 ;" | tr , ' '; cat $1; } > $O/bta-in.txt

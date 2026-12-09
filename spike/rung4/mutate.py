@@ -46,7 +46,7 @@ else:       # the right outputs are bta.fs's own, which check.sh bta has compare
         if 'PAIRS=2' not in spec:
             data = (spec.replace(',', ' ') + ' ;\n').encode() + read(f)
             cases.append((data, run('out/bta.iv', data, 60)))
-    spec = re.search(r'^SPEC=(\S+)', open('check.sh').read(), re.M).group(1)
+    spec = re.search(r'^SPEC=(\S+)', open('points.sh').read(), re.M).group(1)
     toy = ((spec.replace(',', ' ') + ' ;\n').encode() + read('mix.fs'), (0, read('out/bta-mix.txt')))
 for data, want in cases + [toy]:
     if run(f'out/{WHAT}.iv', data, 60) != want:

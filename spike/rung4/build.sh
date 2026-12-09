@@ -1,0 +1,52 @@
+#!/bin/sh
+# Rung 4 without Python, and without rung 3's outputs (README.md, "The seed"). It starts from boot/tsk.iv, the
+# sources (bta.fs, mix.fs, ../rung3/two/tski.fs, tsk.fs) and the seed cog1.fs, a compiler generator in L0.
+#   ./build.sh          cog1.fs, given bta.fs's annotations of mix.fs, writes cog1.fs; given those of tsk.fs's
+#                       interpreter it writes a compiler; that compiler makes a tsk from tsk.fs; and that tsk
+#                       writes boot/tsk.iv from tsk.fs
+#   ./build.sh seed     after a change to mix.fs (or to its annotations): a new cog1.fs from the old one, by
+#                       running each generator on mix.fs until one writes itself
+# That cog1.fs writes itself does not show that it is mix.fs's: check.sh cogen does, making it again with Python.
+# Needs IVM (the ivm binary, built from Vine; see the top README). Output goes to out/build.
+set -u
+cd "$(dirname "$0")"
+IVM=${IVM:-ivm}
+T=../../boot/tsk.iv
+O=out/build; mkdir -p $O
+. ./points.sh
+die() { echo "FAIL $*"; exit 1; }
+run() { # net input output: the interactions go to output.st
+  "$IVM" run "$1" < "$2" > "$3" 2> "$3.st" || die "$1 on $2: $(head -1 "$3.st")"
+  [ -s "$3" ] && ! grep -q '^// error' "$3" || die "$1 on $2: $(head -1 "$3")"; }
+tot() { awk '/Total/ {gsub(/_/, "", $2); print $2}' "$1.st"; }
+ann() { # program memo-points output
+  { echo "$2 ;" | tr , ' '; cat "$1"; } > $O/in.txt; run $O/bta.iv $O/in.txt "$3"; }
+
+run $T bta.fs $O/bta.iv
+ann mix.fs "$SPEC" $O/mix.txt
+run $T cog1.fs $O/cog1.iv
+case ${1:-all} in
+all)
+  run $O/cog1.iv $O/mix.txt $O/cog1.fs
+  cmp cog1.fs $O/cog1.fs || die "cog1.fs does not write itself from mix.fs (if mix.fs has changed: ./build.sh seed)"
+  echo "ok   cog1.fs writes itself from mix.fs: $(tot $O/cog1.fs) interactions"
+  ann ../rung3/two/tski.fs "$TSKI" $O/tski.txt
+  run $O/cog1.iv $O/tski.txt $O/comp.fs; run $T $O/comp.fs $O/comp.iv
+  echo "ok   a compiler from tsk.fs's interpreter: $(tot $O/comp.fs) interactions"
+  { cat ../../tsk.fs; echo; echo RUN; } > $O/in.txt
+  run $O/comp.iv $O/in.txt $O/tsk.fs; run $T $O/tsk.fs $O/tsk.iv
+  run $O/tsk.iv ../../tsk.fs $O/boot.iv
+  cmp $T $O/boot.iv || die "the tsk that compiler makes does not write boot/tsk.iv"
+  echo "ok   the tsk it makes from tsk.fs ($(tot $O/tsk.fs) interactions) writes boot/tsk.iv";;
+seed)
+  command cp -f cog1.fs $O/new.fs; command cp -f $O/cog1.iv $O/new.iv; n=0
+  while :; do
+    run $O/new.iv $O/mix.txt $O/next.fs
+    cmp -s $O/new.fs $O/next.fs && break
+    n=$((n + 1)); [ $n -lt 5 ] || die "no generator wrote itself in $n steps; cog1.fs is unchanged"
+    command mv -f $O/next.fs $O/new.fs; run $T $O/new.fs $O/new.iv
+  done
+  if [ $n = 0 ]; then echo "ok   cog1.fs already writes itself; unchanged"
+  else command cp -f $O/new.fs cog1.fs; echo "ok   a new cog1.fs, after $n steps; now run check.sh"; fi;;
+*) echo "usage: build.sh [seed]"; exit 2;;
+esac
