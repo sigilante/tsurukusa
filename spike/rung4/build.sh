@@ -7,12 +7,14 @@
 #   ./build.sh seed     after a change to mix.fs (or to its annotations): a new cog1.fs from the old one, by
 #                       running each generator on mix.fs until one writes itself
 # That cog1.fs writes itself does not show that it is mix.fs's: check.sh cogen does, making it again with Python.
-# Needs IVM (the ivm binary, built from Vine; see the top README). Output goes to out/build.
+# Needs IVM (the ivm binary, built from Vine; see the top README). An absolute path, or a
+# name on PATH. Output goes to out/build, which is emptied first.
 set -u
+case ${1:-all} in all|seed) ;; *) echo "usage: build.sh [seed]"; exit 2;; esac
 cd "$(dirname "$0")"
 IVM=${IVM:-ivm}
 T=../../boot/tsk.iv
-O=out/build; mkdir -p $O
+O=out/build; command rm -rf $O; mkdir -p $O
 . ./points.sh
 die() { echo "FAIL $*"; exit 1; }
 run() { # net input output: the interactions go to output.st
@@ -43,10 +45,9 @@ seed)
   while :; do
     run $O/new.iv $O/mix.txt $O/next.fs
     cmp -s $O/new.fs $O/next.fs && break
-    n=$((n + 1)); [ $n -lt 5 ] || die "no generator wrote itself in $n steps; cog1.fs is unchanged"
+    n=$((n + 1)); [ $n -le 3 ] || die "no generator wrote itself after 3 steps; cog1.fs is unchanged"
     command mv -f $O/next.fs $O/new.fs; run $T $O/new.fs $O/new.iv
   done
   if [ $n = 0 ]; then echo "ok   cog1.fs already writes itself; unchanged"
-  else command cp -f $O/new.fs cog1.fs; echo "ok   a new cog1.fs, after $n steps; now run check.sh"; fi;;
-*) echo "usage: build.sh [seed]"; exit 2;;
+  else command cp -f $O/new.fs cog1.fs; echo "ok   a new cog1.fs, after $n steps; now run check.sh all, which can tell whether it is right"; fi;;
 esac

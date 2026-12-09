@@ -52,7 +52,7 @@ needs Python. `./build.sh` starts from `boot/tsk.iv`, the sources and `cog1.fs`,
 
 After a change to `mix.fs`, `./build.sh seed` makes the new seed from the old one. If the old and the new `mix.fs` are right, that takes at most three steps:
 `mix(mix, mix')`, `mix(mix', mix')`, `mix'(mix', mix')`. It was tried with a `mix.fs` that names its words `Y1`, `Y2`, ...: three steps, and the result was,
-byte for byte, the `cog1` that Python makes from that `mix.fs`. A change to the form of the annotations, which the old seed could not read, would need Python or a step between.
+byte for byte, the `cog1` that Python makes from that `mix.fs`. A wrong `mix.fs` can give a seed that writes itself too, so `./check.sh all` comes after. A change to the form of the annotations, which the old seed could not read, would need Python or a step between.
 
 That a seed writes itself does not show that it came from `mix.fs`: a seed with a fault that it passes on would do so too. `./check.sh cogen` makes `cog1` from `mix.fs` with
 Python, without the seed, and compares. CI does not run that. So Python is needed to audit the seed, not to build from it.

@@ -69,4 +69,5 @@ jobs:
       - name: Every kept compiler, and each builds the next
         run: if [ -x tests/stages.sh ]; then tests/stages.sh; else echo "no stages yet"; fi
       - name: Rung 4 without Python (its seed writes itself, and a compiler whose tsk writes boot/tsk.iv)
+        timeout-minutes: 30
         run: spike/rung4/build.sh
