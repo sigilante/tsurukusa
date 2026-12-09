@@ -106,12 +106,12 @@ small() {
       [ -s $s.d ] && cmp $s.r $s.d || die "small: $c: the residual does not do what the subject does"; d=$((d + 1))
     fi
   done
-  [ "$n $e $d" = "22 4 13" ] || die "small: $n cases, $e errors, $d run; not 22, 4, 13"
+  [ "$n $e $d" = "23 4 14" ] || die "small: $n cases, $e errors, $d run; not 23, 4, 14"
   echo "ok   small: $n cases, $e of them errors, as tl.fs's and the compilers'; $((n - e)) as tlmix.py's; $d residuals run"
 }
 tsk_bta() { command cp -f bta.fs $O/bta.fs; tsk $O/bta; }
 ann() { # program memo-points output: by bta.fs
-  { echo "$2 ;" | tr , ' '; cat $1; } > $O/bta-in.txt
+  { case $2 in *' '*) echo "$2 ;";; *) echo "$2 ;" | tr , ' ';; esac; cat $1; } > $O/bta-in.txt
   gtimeout 300 "$IVM" run $O/bta.iv < $O/bta-in.txt > $3 2> $3.st || die "bta: $1: $(head -1 $3.st)"; }
 bta() {
   cog bta; tsk_bta; n=0 e=0
@@ -121,7 +121,7 @@ bta() {
   same ../rung3/toyra-nc.fs READ $O/bta-out.txt; same ../rung3/toyra.fs READ,EVAL,CONCAT $O/bta-out.txt
   same $R/toys.fs $TOYS $O/bta-toys.txt
   same $R/tski.fs $TSKI $O/bta-tski.txt
-  same bta.fs "" $O/bta-self.txt
+  same bta.fs "$BTAP" $O/bta-self.txt
   for f in cases/*.fs; do m=$(sed -n 's/^\\ spec: //p' $f); case $m in *PAIRS=2*) ;; *) same $f "$m" $O/bta-out.txt;; esac; done
   for f in refused/*.fs; do
     m=$(sed -n 's/^\\ spec: //p' $f)
@@ -129,7 +129,7 @@ bta() {
     case $f in */limit-*) [ $r = 0 ];; *) [ $r != 0 ] && ! grep -q Traceback $O/bta-py.err;; esac || die "bta: bta.py on $f: exit $r"
     ann $f "$m" $O/bta-out.txt; [ "$(head -1 $O/bta-out.txt)" = "$(sed -n '1s/^\\ //p' $f)" ] && ! grep -qv '^// error' $O/bta-out.txt || die "bta: $f: $(head -1 $O/bta-out.txt)"; e=$((e + 1))
   done
-  [ "$n $e" = "26 35" ] || die "bta: $n programs and $e refused, not 26 and 35"
+  [ "$n $e" = "27 40" ] || die "bta: $n programs and $e refused, not 27 and 40"
   run $O/cog1.iv $O/bta-mix.txt $O/cog3.fs; cmp $O/cog1.fs $O/cog3.fs || die "bta: cog1 from bta.fs's annotations"
   echo "ok   bta: $n programs' annotations are bta.py's, interactions: mix.fs $i, the row toy $(tot $O/bta-toys.txt.st), tsk.fs's interpreter $(tot $O/bta-tski.txt.st), bta.fs $(tot $O/bta-self.txt.st); $e refused; cog1 reproduces itself from them"
 }
