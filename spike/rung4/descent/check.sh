@@ -15,7 +15,7 @@ done
 s() { got=$(python3 $R/descent.py $1 "$2" 2>&1 | tail -1); [ "$got" = "$3" ] || { echo "FAIL $1 [$2]: [$got], want [$3]"; bad=1; }; }
 s ../mix.fs "$SPEC" ""
 s $R/toys.fs "$TOYS" ""
-s $R/tski.fs "$TSKI" "EVAL EVAL-ITEM IF-N SUB"
+s $R/tski.fs "$TSKI" ""
 s ../mix.fs "$(echo $SPEC | sed 's/,BODY//')" "BODY D-IF E-ARM I-CALL I-IF ITEM RUNARM S-IF SPEC T-ARM UNFOLD"
 s $R/toys.fs READ,ROW=S0/PUSH/POP/S-END,PAIRS=1 "CALL CALLEE DO-IF EVAL RUN-ARM STEP"
 s $R/tski.fs ROW=ONIL/OPUSH/OPOP/OEND,PAIRS=1 "CALLEE EVAL EVAL-ITEM IF-N N-CALL STEP-N SUB"

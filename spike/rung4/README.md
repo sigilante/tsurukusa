@@ -161,14 +161,15 @@ The file's docstring says more. `descent/check.sh` reruns what follows.
 
 | | flagged |
 |---|---|
-| `mix.fs`, the row toy, `toyra.fs`, `toyra-nc.fs`, with their memo points | nothing |
-| `tsk.fs`'s interpreter, with its memo points | `EVAL`'s loop (wrongly) |
+| `mix.fs`, the row toy, `toyra.fs`, `toyra-nc.fs`, `tsk.fs`'s interpreter, with their memo points; `mix.fs` without `MKZ` | nothing |
 | `mix.fs` without `BODY`, the toy and `tsk.fs`'s interpreter without `CALLEE` | the loop through it |
 | 12 small loops (`descent/`): 6 that run away, 6 that end | the 6 that run away, and one that ends: it counts up to a bound |
 | 654 random programs that both analyses take, with half their memo points taken away | nothing; none ran away |
 
-- It is not right yet on `tsk.fs`'s interpreter: there the lookup of a definition copies fields as it rebuilds its list, and the summary loses the list's size. So it is
-  not in `check.sh`, nor in `bta.fs`, and it would be a warning, not a refusal: it can be wrong both ways.
+- It can be wrong both ways, so it would be a warning, not a refusal. It is not in `check.sh`, nor in `bta.fs`.
+- `tsk.fs`'s interpreter needed most of the machinery: a definition's lookup rebuilds the list it walks, so a size may be a bound on a part of a parameter; a pair
+  built in a body is remembered whole; and the fixpoint is run again from nothing, folding from the start the summaries it had to fold, which otherwise keep what was
+  joined into them before their callees' summaries were as precise as they became.
 - It trusts that SKEY does not read past the end of its input, and that a static value is a finite pair.
 - Counting up to a bound is not a measure, nor is anything that depends on the arithmetic of numbers beyond these rules.
 - On `bta.fs` with its 80 points it flags the parser's loops, whose class of a token is static though the token is not: the specializer would refuse that anyway.

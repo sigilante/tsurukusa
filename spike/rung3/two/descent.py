@@ -22,8 +22,10 @@ A value in the walk is ( origin . size ):
   origin  None (unknown), ('c', n) a known number, ('p', i, rel, lo) no larger (=) or smaller (<) in value than parameter
           i, and at least lo; ('f', test, i, c) the flag of i = c or i < c, for i itself, from which an IF learns lo;
           or ('q', a, b) a pair built in the body from the values a and b, which UNPAIR gives back;
-  size    None (unknown), or ( pieces . k ): the disjoint parts (i, place) of parameters it is built from, place a tuple of
-          0 and 1 (UNPAIR's halves, outermost first; () is i itself), and k new nodes.
+  size    None (unknown), or ( pieces . ( k . exact ) ): parts (i, place) of parameters, place a tuple of 0 and 1 (UNPAIR's
+          halves, outermost first; () is i itself). Exact: the value is built from those parts and k new nodes (PAIRs and
+          numbers), and UNPAIR can find them in it. Not exact: it has at most as many nodes as those parts and k more (k may
+          be less than 0). A part of a value with no exact parts is smaller than the value by at least 1.
 Each IF on a static flag that is a known number takes one arm. The walk keeps up to MAX alternatives; a callee's
 summary is the alternatives it leaves, in terms of its parameters, found by a fixpoint.
 """
@@ -32,13 +34,13 @@ from itertools import product
 
 LT, EQ = '<', '='
 MAX = 8           # alternatives kept
-CHANGES = 6       # a summary that has changed more often is folded into one alternative, so that it settles
-DEPTH = 8         # places and remembered pairs deeper than this are not known
+CHANGES = 3       # a summary that has changed more often is folded into one alternative, so that it settles
+DEPTH = 12        # places and remembered pairs deeper than this are not known
 KMAX = 16         # nor are sizes with more new nodes
 CONST = {'+': lambda a, b: [(a + b) % 2**32], '-': lambda a, b: [(a - b) % 2**32], '*': lambda a, b: [(a * b) % 2**32],
          '=': lambda a, b: [int(a == b)], '<': lambda a, b: [int(a < b)],
          '/MOD': lambda a, b: [a % b, a // b] if b else None}
-NUM = (None, (frozenset(), 1))
+NUM = (None, (frozenset(), 1, True))
 UNKNOWN = (None, None)
 SHUF = {'DUP': 1, 'DROP': 1, 'SWAP': 2, 'OVER': 2, 'ROT': 3}
 
@@ -70,14 +72,26 @@ def lost(ps, params):
     return n
 
 
+def lost_at(ps, i, root):
+    """lost() for the parts of parameter i under root, with root as the whole."""
+    n = len(root)
+    return lost([(0, w[n:]) for j, w in ps if j == i and w[:n] == root], [0])
+
+
 def size_rel(z, params):
     """How a value of size z compares with the parameters params together: '<', '=' (no larger) or None."""
-    if z is not None and z[0] == 'b':
-        return z[2] if params == [z[1]] or (z[1] in params and z[2] == LT) else EQ if z[1] in params else None
-    if z is None or not z[0] or not disjoint(z[0]) or any(i not in params for i, _ in z[0]):
+    if z is None or not disjoint(z[0]) or any(i not in params for i, _ in z[0]):
         return None
     m = lost(z[0], params)
     return LT if z[1] < m else EQ if z[1] == m else None
+
+
+def prefix(ws):
+    ws = list(ws)
+    n = 0
+    while ws and all(len(w) > n and w[n] == ws[0][n] for w in ws):
+        n += 1
+    return ws[0][:n] if ws else ()
 
 
 def compose(g, h):
@@ -111,20 +125,18 @@ class Walk:
         return None
 
     def zjoin(self, a, b):
+        """A size no smaller than a or b: for each parameter, the part under which all their parts lie."""
         if a == b:
             return a
         if a is None or b is None:
             return None
-        if a[0] != 'b' and b[0] != 'b' and a[0] == b[0]:
-            return (a[0], max(a[1], b[1]))
-        for i in {p for z in (a, b) for p in self.zparams(z)}:      # no larger, or smaller, than one parameter
-            ra, rb = size_rel(a, [i]), size_rel(b, [i])
-            if ra and rb:
-                return ('b', i, LT if ra == rb == LT else EQ)
-        return None
-
-    def zparams(self, z):
-        return [z[1]] if z[0] == 'b' else sorted({i for i, _ in z[0]})
+        if a[0] == b[0]:
+            return (a[0], max(a[1], b[1]), a[2] and b[2] and a[1] == b[1])
+        roots = {i: prefix(w for z in (a, b) for j, w in z[0] if j == i) for i in {j for z in (a, b) for j, _ in z[0]}}
+        if not (disjoint(a[0]) and disjoint(b[0])):
+            return None
+        k = max(z[1] - sum(lost_at(z[0], i, r) for i, r in roots.items()) for z in (a, b))
+        return (frozenset(roots.items()), max(k, -KMAX), False)
 
     def vjoin(self, x, y):
         return (self.ojoin(x[0], y[0]), self.zjoin(x[1], y[1]))
@@ -146,24 +158,26 @@ class Walk:
         o, z = v
         if o and o[0] == 'q':
             return [o[1], o[2]]
-        if z and z[0] == 'b':
-            return [(None, ('b', z[1], LT))] * 2
-        if z and z[1] == 0 and len(z[0]) == 1:
+        if z and z[2] and z[1] == 0 and len(z[0]) == 1:
             (i, w), = z[0]
             if len(w) < DEPTH:
-                return [(None, (frozenset([(i, w + (h,))]), 0)) for h in (0, 1)]
+                return [(None, (frozenset([(i, w + (h,))]), 0, True)) for h in (0, 1)]
+        if z:
+            return [(None, (z[0], max(z[1] - 1, -KMAX), False))] * 2
         return [UNKNOWN, UNKNOWN]
 
     def pair(self, a, b):
         za, zb = a[1], b[1]
         z = None
-        if za and zb and za[0] != 'b' and zb[0] != 'b' and za[1] + zb[1] < KMAX:
-            z = (za[0] | zb[0], za[1] + zb[1] + 1)
-            if za[1] == zb[1] == 0 and len(za[0]) == len(zb[0]) == 1:
+        if za and zb and za[1] + zb[1] < KMAX:
+            z = (za[0] | zb[0], za[1] + zb[1] + 1, za[2] and zb[2])
+            if len(za[0]) + len(zb[0]) != len(z[0]):
+                z = None                                    # the same part twice: not counted twice
+            elif za[2] and zb[2] and za[1] == zb[1] == 0 and len(za[0]) == len(zb[0]) == 1:
                 (i, x), = za[0]
                 (j, y), = zb[0]
                 if i == j and x[-1:] == (0,) and y == x[:-1] + (1,):
-                    z = (frozenset([(i, x[:-1])]), 0)       # a pair put back together is what it was
+                    z = (frozenset([(i, x[:-1])]), 0, True)   # a pair put back together is what it was
         o = ('q', a, b) if nest(a) + nest(b) < DEPTH else None
         return (o, z)
 
@@ -190,36 +204,30 @@ class Walk:
         elif o and o[0] == 'c':
             og = o
         elif o and o[0] == 'q':
-            og = ('q', self.sub(o[1], args), self.sub(o[2], args))
-            if nest((og, None)) > DEPTH:
-                og = None
+            built = self.pair(self.sub(o[1], args), self.sub(o[2], args))
+            if built[1] and built[1][2]:
+                return built                    # built again, so that a pair put back together is known
+            og = built[0]
         sz = None
-        if z is not None and z[0] == 'b':
-            az = args[z[1]][1]
-            if az is not None:
-                for i in self.zparams(az):
-                    ra = size_rel(az, [i])
-                    if ra:
-                        sz = ('b', i, LT if LT in (ra, z[2]) else EQ)
-                        break
-        elif z is not None:
-            ps, k = set(), z[1]
+        if z is not None:
+            ps, k, ex = [], z[1], z[2]
             for j, w in z[0]:
                 az = self.at(args[j], w)[1]
-                if az is None or az[0] == 'b':
+                if az is None:
                     ps = None
                     break
-                ps |= az[0]
+                ps += list(az[0])
                 k += az[1]
-            if ps is not None and k <= KMAX:
-                sz = (frozenset(ps), k)
+                ex = ex and az[2]
+            if ps is not None and disjoint(ps) and k <= KMAX:
+                sz = (frozenset(ps), max(k, -KMAX), ex)
         return (og, sz)
 
     # ---- the walk
 
     def walk(self, name, record):
         V = self.v[name]
-        st = [(('p', i, EQ, 0), (frozenset([(i, ())]), 0)) if b == 'S' else UNKNOWN for i, b in enumerate(V.sig)]
+        st = [(('p', i, EQ, 0), (frozenset([(i, ())]), 0, True)) if b == 'S' else UNKNOWN for i, b in enumerate(V.sig)]
         return self.items(V.items, [(st, False)], name, record)
 
     def items(self, items, alts, name, record):
@@ -262,7 +270,7 @@ class Walk:
     def one(self, it, st, reads):
         k = it[0]
         if k == 'lit':
-            st.append((('c', it[1]), (frozenset(), 1)))
+            st.append((('c', it[1]), (frozenset(), 1, True)))
         elif k in ('shuf', 'perm'):
             n = SHUF[it[1]] if k == 'shuf' else it[1]
             ins = st[len(st) - n:]
@@ -323,7 +331,7 @@ class Walk:
                 r = size_rel(z, [i])
                 if r:
                     g[(('s', i), ('s', j))] = r
-        if zs and all(zs) and all(z[0] != 'b' for z in zs):
+        if zs and all(zs):
             ps = [p for z in zs for p in z[0]]
             r = size_rel((frozenset(ps), sum(z[1] for z in zs)), mine) if len(ps) == len(set(ps)) else None
             if r:
@@ -335,8 +343,20 @@ class Walk:
     def run(self):
         """Summaries: each the alternatives its last walk gave, at most MAX. One that once has more, or has changed
         CHANGES times, is folded into one from then on, joined with what it was: as joins only lose information, that
-        settles."""
-        folded, changes = set(), {}
+        settles. A summary folded late keeps what was joined into it early, before its callees' summaries were as
+        precise as they become; so it is done again, from nothing, folding from the start those that were folded, until
+        no more are."""
+        before = None
+        folded = set()
+        while folded != before:
+            before = set(folded)
+            self.summ = {}
+            self.fix(folded)
+        for n in self.v:
+            self.walk(n, True)
+
+    def fix(self, folded):
+        changes = {}
         while True:
             changed = False
             for n in self.v:
@@ -353,8 +373,6 @@ class Walk:
                     changed = True
             if not changed:
                 break
-        for n in self.v:
-            self.walk(n, True)
 
     def suspects(self):
         """Variants with an idempotent graph from themselves to themselves and no arc m < m."""
