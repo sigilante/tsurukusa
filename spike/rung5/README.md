@@ -78,6 +78,38 @@ them, and nothing in the loop.
 | Turing machine, each cell | 72 | 770 | 10.7 |
 | WHILE, each element | 201 | 1,987 | 9.9 |
 
+## On SKIlark
+
+The compiled programs are plain L0, so they can leave the IVM. `joy/l0joy.py` translates one to Joy for
+[SKIlark](https://github.com/sigilante/SKIlark), which reduces Joy to SK combinators. The words become a table of
+quotations, kept on top of the stack: each operation runs beneath it with `dip`, and a call is `dup k at i`. Recursion
+of any kind therefore needs no recursive definition. The results of `+`, `-` and `*` are reduced mod 2^32, as in L0.
+`=` and `<` give 1 or 0, and `IF` (`swap 0 != [..] [..] branch`, the table kept on top) tests for a value other
+than 0. `KEY` is `get`, which reads the input as decimal character codes, and `EMIT` is `putch`, which keeps only 8
+bits. The translator knows only those words, `DUP DROP SWAP OVER ROT PAIR UNPAIR`, numbers, `IF`, and the program's
+own words; anything else (`/MOD`, which no compiled program here uses) is refused.
+
+`joy/check.sh [tm-first0 ...]` translates each case's compiled program, which `go.sh` left in `out/`, runs it on
+SKIlark (interpreted, unfuelled) on the case's dynamic input, and compares its whole output with the case's `want:`;
+SKIlark's final stack must be empty, as an error shows there. It is slow (minutes per case) and not in CI. It needs a
+SKIlark checkout (`SKILARK`, default `~/Code/ski/SKIlark`); `RUNCAP` (default 1800 s), `MEMCAP` and `TIMEOUT` are as
+in its header. On 2026-12-10, every Turing machine
+case and two WHILE cases printed their `want:` on SKIlark:
+
+| case | SKIlark steps |
+|---|---|
+| `tm-straight` | 1,593,613 |
+| `tm-left` | 1,432,725 |
+| `tm-first0` | 2,838,445 |
+| `tm-first0-pad` | 2,851,612 |
+| `tm-incr` | 5,456,241 |
+| `tm-carry` | 5,510,478 |
+| `while-reverse` | 4,498,478 |
+| `while-reverse-pad` | 5,099,645 |
+
+`while-append` and `while-times` were stopped after 30 minutes each, without output. Their result on SKIlark is not
+known.
+
 ## Not yet
 
 - The compiled programs still pack and unpack the store at each assignment. Holding each variable in its own stack slot
