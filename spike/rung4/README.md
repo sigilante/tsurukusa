@@ -150,6 +150,29 @@ Going the other way, from no points and adding each word named, gives for `mix.f
   and finished, and no accepted one that ran away on a loop with no static exit. On 799 random programs of mine, 499 of them with about half their memo points taken away, the two analyses named the same word wherever both got that far. They refused 91 for a loop: 79 ran away, 7 finished, and 5 were refused by the
   specializer for another reason. The 4 of those 7 that were looked at have a loop that the static values never reach. One program ran away that was not refused.
 
+## Loops with a static exit: a prototype
+
+`../rung3/two/descent.py`, in Python only, looks for the loops the check above lets pass: those with a static exit that may never be taken, as in an interpreter
+(`BODY`, `CALLEE`) unfolding a recursive program. It is size-change termination (Lee, Jones and Ben-Amram, POPL 2001) on `bta.py`'s annotated variants: a loop
+of unfolded calls is suspect unless, each time round, some measure of the static values shrinks. The measures are a number's value (taking a positive constant
+it is known to be no smaller than, from a static IF; dividing by more than 1), the size of a pair (built from disjoint parts with fewer new nodes than are left out), the sizes of all
+the static values together, and the static input (SKEY). Summaries of the words called carry these, with up to 8 alternatives, and a static IF on a known flag takes one arm.
+The file's docstring says more. `descent/check.sh` reruns what follows.
+
+| | flagged |
+|---|---|
+| `mix.fs`, the row toy, `toyra.fs`, `toyra-nc.fs`, with their memo points | nothing |
+| `tsk.fs`'s interpreter, with its memo points | `EVAL`'s loop (wrongly) |
+| `mix.fs` without `BODY`, the toy and `tsk.fs`'s interpreter without `CALLEE` | the loop through it |
+| 12 small loops (`descent/`): 6 that run away, 6 that end | the 6 that run away, and one that ends: it counts up to a bound |
+| 654 random programs that both analyses take, with half their memo points taken away | nothing; none ran away |
+
+- It is not right yet on `tsk.fs`'s interpreter: there the lookup of a definition copies fields as it rebuilds its list, and the summary loses the list's size. So it is
+  not in `check.sh`, nor in `bta.fs`, and it would be a warning, not a refusal: it can be wrong both ways.
+- It trusts that SKEY does not read past the end of its input, and that a static value is a finite pair.
+- Counting up to a bound is not a measure, nor is anything that depends on the arithmetic of numbers beyond these rules.
+- On `bta.fs` with its 80 points it flags the parser's loops, whose class of a token is static though the token is not: the specializer would refuse that anyway.
+
 ## What the tests can see
 
 The toy, the 63 programs and `tsk.fs` all passed with that wrong `mix.fs`. So `check.sh small` runs 23 small
