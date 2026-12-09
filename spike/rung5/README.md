@@ -89,7 +89,22 @@ is `putch`. The translator does not handle `/MOD`, which no compiled program her
 
 `joy/check.sh [tm-first0 ...]` translates each case's compiled program, which `go.sh` left in `out/`, runs it on
 SKIlark (interpreted, unfuelled) and compares its output with the case's `want:`. It is slow (minutes per case), needs
-a SKIlark checkout (`SKILARK`, default `~/Code/ski/SKIlark`), and is not in CI.
+a SKIlark checkout (`SKILARK`, default `~/Code/ski/SKIlark`), and is not in CI. On 2026-12-10, every Turing machine
+case and two WHILE cases printed their `want:` on SKIlark:
+
+| case | SKIlark steps |
+|---|---|
+| `tm-straight` | 1,593,613 |
+| `tm-left` | 1,432,725 |
+| `tm-first0` | 2,838,445 |
+| `tm-first0-pad` | 2,851,612 |
+| `tm-incr` | 5,456,241 |
+| `tm-carry` | 5,510,478 |
+| `while-reverse` | 4,498,478 |
+| `while-reverse-pad` | 5,099,645 |
+
+`while-append` and `while-times` were stopped after 30 minutes each, without output. Their result on SKIlark is not
+known.
 
 ## Not yet
 

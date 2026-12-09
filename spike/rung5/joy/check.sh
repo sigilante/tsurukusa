@@ -19,9 +19,11 @@ for n in $want; do
   python3 $J/l0joy.py $f > $O/$n.joy || { echo "FAIL $n: l0joy"; bad=1; continue; }
   sed -n 's/^\\ dynamic: //p' $c | tr -d '\n' | od -An -tu1 -v | tr -s ' \n' ' ' > $O/$n.in   # KEY reads numbers
   ( cd "$SKILARK" && ${MEMCAP-memcap} ${TIMEOUT:-gtimeout} ${RUNCAP:-1800} \
-      sh -c 'python3 -m skilark --form interpreted "$(cat "$0")" < "$1"' $O/$n.joy $O/$n.in ) > $O/$n.out 2>&1
+      sh -c 'python3 -m skilark --form interpreted "$(cat "$0")" < "$1"' $O/$n.joy $O/$n.in ) > $O/$n.all 2>&1; rc=$?
+  grep -v '^memcap: ' $O/$n.all > $O/$n.out                                     # memcap's own lines
   got=$(head -1 $O/$n.out); steps=$(sed -n 's/^interpreted *unfuelled *\([0-9,]*\).*/\1/p' $O/$n.out)
   if [ "$got" = "$w" ] && [ -n "$steps" ]; then echo "ok   $n: [$got] in $steps SKIlark steps"
-  else echo "FAIL $n: [$got], want [$w]: $(tail -2 $O/$n.out | tr '\n' ' ')"; bad=1; fi
+  elif [ $rc = 124 ]; then echo "FAIL $n: stopped after ${RUNCAP:-1800} s (RUNCAP)"; bad=1
+  else echo "FAIL $n: [$got], want [$w]: $(tail -2 $O/$n.all | tr '\n' ' ')"; bad=1; fi
 done
 exit $bad
