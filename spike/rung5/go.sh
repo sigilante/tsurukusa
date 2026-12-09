@@ -3,15 +3,16 @@
 # points and options; the case's lines (or else the subject's) give "\ static:" and "\ dynamic:" (inputs) and "\ want:"
 # (the output, if given; "for ever": the compiled program is not run). bta.fs annotates it (and must agree with bta.py), cog1 makes its
 # compiler, the compiler compiles the static input, tsk compiles that, and it runs on the dynamic input. The output
-# must be the subject's, run by tsk on both inputs. Prints both outputs' interactions. Needs IVM, memcap, gtimeout.
+# must be the subject's, run by tsk on both inputs. Prints both outputs' interactions. Needs IVM, memcap (MEMCAP= for
+# none) and gtimeout (TIMEOUT=timeout on Linux).
 set -u
 H=$(cd "$(dirname "$0")" && pwd); R4=$H/../rung4; R=$H/../rung3/two; B=$H/../../boot/tsk.iv
 IVM=${IVM:-ivm}; O=$H/out; mkdir -p $O
-f=$1; k=${2:-$1}; c=$(basename $k); c=${c%.*}; s=$O/$c
+f=$1; k=${2:-$1}; c=$(basename $k); c=${c%.*}; s=$O/$(basename $f .fs)-$c
 die() { echo "FAIL $c: $*"; exit 1; }
 h() { sed -n "s/^\\\\ $1: //p" $k | tr -d '\n'; }
 go() { # memcap runs its command in the background, so the input is redirected inside it
-  gtimeout ${RUNCAP:-300} memcap sh -c '"$0" run "$1" < "$2"' "$IVM" "$1" "$2" > "$3" 2> "$3.st" || die "$1: $(tail -1 "$3.st")"
+  ${TIMEOUT:-gtimeout} ${RUNCAP:-300} ${MEMCAP-memcap} sh -c '"$0" run "$1" < "$2"' "$IVM" "$1" "$2" > "$3" 2> "$3.st" || die "$1: $(tail -1 "$3.st")"
   ! grep -q '^// error' "$3" || die "$1: $(head -1 "$3")"; }
 tsk() { "$IVM" run --no-stats $B < $1.fs > $1.iv; [ -s $1.iv ] && ! grep -q '^//' $1.iv || die "$1.fs does not compile: $(head -1 $1.iv)"; }
 tot() { awk '/Total/ {gsub(/_/, "", $2); print $2}' "$1"; }

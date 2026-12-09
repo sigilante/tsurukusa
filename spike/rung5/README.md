@@ -11,7 +11,7 @@ machines come first, then Jones's WHILE language.
 4. `tsk` compiles that, and the result runs on the case's dynamic input.
 
 Its output must be the subject's, run directly on both inputs, and the case's `want:` line if it has one. `check.sh` runs
-every case and the padding test. It needs `IVM` (the ivm binary), `memcap`, `gtimeout` and python3, and it takes about a minute.
+every case, the padding test and the scaling test. It needs `IVM` (the ivm binary), `memcap`, `gtimeout` and python3.
 
 ## Turing machines
 
@@ -41,3 +41,45 @@ the compiled program's: the 3 interactions more are the jump over the padding.
 
 The interpreter must call `RUN` in each arm of the dynamic `if`, not once after it, because the arms leave different
 static pcs (`// error 5` otherwise).
+
+## WHILE
+
+`while/while.fs` interprets Jones's WHILE language (*Computability and Complexity*, chapter 2), without `=?`. The program is
+static, in prefix: expressions are a variable (a digit), `n`, `c E F`, `h E` and `t E`; commands are `: k E`, `{ C ... }` and
+`w E C`; a program is the number of variables, a command and the output variable. Variable 0 holds the input, a dynamic tree
+read by KEY in the same prefix form (`n`, or `c` then head and tail). The memo points are `READT`, `PRINT` and `WHILE`; a
+while loop's static key is the loop itself.
+
+The store is one dynamic tuple, and variable k, being static, is reached by k UNPAIRs: no names are left in the compiled
+program. A first version copied a variable's whole tree at every read, and so a loop over a list cost the square of its
+length. The interpreter now uses what it knows statically of the program:
+- `h` and `t` applied to a variable copy only the part they select (`GETP`), and a loop's test copies nothing (`GETPN`).
+- An assignment `k := E` whose E reads k once takes k's value rather than copying it (`TAKEP`), as k is set after.
+
+| case | output | compiled | interpreted |
+|---|---|---|---|
+| `reverse` (Y := nil; while X do { Y := cons (hd X) Y; X := tl X }) | `ccnncnn` | 482 | 5,519 |
+| `reverse-pad` (the same with 7 unused variables) | `ccnncnn` | 524 | 5,687 |
+| `append` (two loops in turn) | `cnccnncnn` | 901 | 12,370 |
+| `times` (unary 2 times 3, a loop in a loop) | `cncncncncncnn` | 1,491 | 21,107 |
+| `forever` (never ends on its input) | compiled, not run | | |
+
+The compiled loop of `reverse` is one word that calls itself. The unused variables cost 42 interactions in all, to make
+them, and nothing in the loop.
+
+## How the cost grows
+
+`check.sh` runs `first0` on tapes of 20, 40 and 80 cells (a 0 at the end), and `reverse` on lists of 20, 40 and 80, and
+checks that each 20 more costs the same, within 2%:
+
+| | compiled | interpreted | ratio |
+|---|---|---|---|
+| Turing machine, each cell | 72 | 762 | 10.6 |
+| WHILE, each element | 155 | 1,930 | 12.5 |
+
+## Not yet
+
+- The compiled programs still pack and unpack the store at each assignment. Holding each variable in its own stack slot
+  (arity raising) would remove that; it needs a deeper `PAIRS` in the analysis.
+- No hand-written compiler for either language has been compared with these.
+- WHILE has no `=?`, and its input syntax is the tree's prefix form.
