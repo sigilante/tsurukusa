@@ -192,6 +192,15 @@ By reading, they cannot change an output: three only cost more (an entry copied 
 compared without their hashes), one weakens the hash, one runs an empty plan, and three are cases that do not arise (lists of static values of different
 lengths, two variants with one hash and the same values, a memo variant that is not in the program). Other kinds of mistake were not tried this way.
 
+`mirror.py` asks what the fixpoint alone sees. For each of the same 208 mutants of `mix.fs`, `bta.fs` annotates it
+and, from `cog1.fs`, each generator runs on those annotations until one writes itself, as `build.sh seed` does. On
+2026-12-10 (on `l0`, which writes what the IVM writes at each step of the ladder; `l0/README.md`), 182 mutants had
+no generator that writes itself within 5 steps and the limits it sets (15M pairs, 50M characters, 2 minutes a run).
+26 did: for them `cogen(mix) = cogen` holds with a wrong `mix`. The cases see 20 of those 26, and nothing sees the
+other 6, which are among the 8 above. So the fixpoint caught most wrong specializers, but 20 that are wrong in a way
+a small case shows each have a compiler generator that writes itself. A mutant stopped by a limit is counted as
+having no fixpoint; with more room a few more might reach one.
+
 `mutate.py bta` does the same to the analysis part of `bta.fs`, 460 mutants, with the cases without `PAIRS=2`, `refused/` and `mix.fs`. They see 430. Of the other 30, 27 are as before
 the check for missing memo points: 10 are in the shuffle search (what it trims first, its limit of 7 values, when it tries PAIR), 7 only do work whose result is not used, 2 concern a primitive such as EMIT applied to a whole pair, which goes wrong
 anyway, and the rest are cases that no test brings about. 3 are in that check: one runs it after another error, which is kept; one walks an empty list as a list of one end; one notes while the table is being filled, too: calls are not noted then, so this only gives the first variant IFs with empty arms, which change nothing. That none of them can change an annotation is not proved.

@@ -9,15 +9,17 @@ set -u
 cd "$(dirname "$0")"; L=$(pwd); T=$L/..; R4=$T/spike/rung4; R5=$T/spike/rung5
 O=$L/out; command rm -rf $O; mkdir -p $O
 cc -O2 -Wall -o $O/l0 l0.c || { echo "FAIL l0.c does not build"; exit 1; }
-IVM=${IVM:-}; bad=0
+IVM=${IVM:-}; bad=0; ncmp=0
 fail() { echo "FAIL $*"; bad=1; }
+[ -n "$IVM" ] || echo "-- IVM not set: l0 alone, nothing is compared with the IVM"
 l0() { "$O/l0" "$@"; }
 # same name: the l0 output name.out against the IVM's, when IVM is set: net, input
 same() {
   [ -n "$IVM" ] || return 0
-  "$IVM" run --no-stats "$2" < "$3" > "$1.ivm" 2>/dev/null
+  "$IVM" run --no-stats "$2" < "$3" > "$1.ivm" 2> "$1.ivm.err" || { fail "$(basename $1): the IVM stops: $(head -1 "$1.ivm.err")"; return; }
+  ncmp=$((ncmp + 1))
   cmp -s "$1" "$1.ivm" && echo "ok     the IVM writes the same: $(basename $1)" || fail "$(basename $1): l0 and the IVM differ"; }
-tskiv() { "$IVM" run --no-stats $T/boot/tsk.iv < "$1" > "$2"; }   # compile an L0 file on the IVM
+tskiv() { "$IVM" run --no-stats $T/boot/tsk.iv < "$1" > "$2" && [ -s "$2" ] && ! grep -q '^//' "$2" || fail "$(basename $1) does not compile on the IVM"; }
 
 echo "-- the tests: each program run on l0, and tsk.fs compiling it on l0"
 for t in $T/tests/*.fs; do
@@ -56,7 +58,9 @@ one() { # subject case
   l0 $R4/bta.fs < $s.bin > $s.ann && l0 $R4/cog1.fs < $s.ann > $s-c.fs && l0 $s-c.fs < $s.in > $s-r.fs || { fail "$c: the chain"; return; }
   [ -z "$IVM" ] || { same $s.ann $O/bta.iv $s.bin; same $s-c.fs $O/cog1.iv $s.ann; tskiv $s-c.fs $s-c.iv; same $s-r.fs $s-c.iv $s.in; }
   [ "$(h want)" = "for ever" ] && { echo "ok   $c: compiled (not run: it runs for ever)"; return; }
-  l0 -s $s-r.fs < $s.dyn > $s.out 2> $s.st; cat $s.in $s.dyn | l0 -s $f > $s.ref 2> $s.ref.st
+  l0 -s $s-r.fs < $s.dyn > $s.out 2> $s.st || fail "$c: the compiled program stops on l0: $(head -1 $s.st)"
+  cat $s.in $s.dyn | l0 -s $f > $s.ref 2> $s.ref.st || fail "$c: the subject stops on l0: $(head -1 $s.ref.st)"
+  [ -z "$IVM" ] || { tskiv $s-r.fs $s-r.iv; same $s.out $s-r.iv $s.dyn; }     # the compiled program's run, too
   w=$(h want); { [ -z "$w" ] || [ "$(cat $s.out)" = "$w" ]; } && cmp -s $s.out $s.ref \
     && echo "ok   $c: [$(cat $s.out)]; compiled $(sed 's/l0: \([0-9]*\) operations.*/\1/' $s.st), subject $(sed 's/l0: \([0-9]*\) operations.*/\1/' $s.ref.st) operations" \
     || fail "$c: prints [$(cat $s.out)], the subject [$(cat $s.ref)], want [$w]"
@@ -65,4 +69,5 @@ one $R5/tm/list.fs
 for k in $R5/tm/cases/*.txt; do one $R5/tm/tm.fs $k; done
 for k in $R5/while/cases/*.txt; do one $R5/while/while.fs $k; done
 
+[ -z "$IVM" ] || echo "-- $ncmp outputs compared with the IVM's"
 [ $bad = 0 ] && echo "all ok" || { echo "some FAIL"; exit 1; }
