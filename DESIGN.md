@@ -219,6 +219,42 @@ system (`tsk:dup`, `tsk:drop`, `tsk:add`, `tsk:if[...]`, `tsk:call[...]`, …) w
 names IVM host extrinsics. A Vine rename then costs one table edit, and `tsk:` nets stay
 readable, and runnable by `inets`, on their own.
 
+### Where the IVM begins
+
+*Neal, 2026-12-11: the L0 layer and the IVM layer kept apart, the IVM a target of its own.*
+
+`tsk.fs` is in two parts, in this order:
+
+| Part | Sections | What it is |
+|---|---|---|
+| 1. The language | stack and logic, lists, output, reading tokens, the dictionary, the global A, the number domain, the target contract, the evaluator, classifying, parsing, checking, definitions, running `MAIN` | L0 itself: a reader, a checker and an interpreter. Nothing here spells the IVM. |
+| 2. The IVM target | wire output, lowering, fresh wires, the fragment record C, fragments, the wire domain (primitives, then `IF`), compiling everything | the wire domain: nets for the IVM, in Hedera text |
+
+They meet at the *target contract*, five words that Part 1 declares with `DEFER` and calls, and
+Part 2 defines:
+
+| Word | Effect | Called by | Does |
+|---|---|---|---|
+| `W-TAKE` | `( C -- C item f )` | the evaluator | the next item of the fragment being compiled |
+| `W-STEP` | `( C item -- C )` | the evaluator | compile a literal, a primitive, a call or a `."` |
+| `W-IF` | `( C TE -- C )` | the evaluator | compile an `IF`, its arms and the rest |
+| `W-END` | `( C -- C )` | the evaluator | close the fragment |
+| `COMPILE-ALL` | `( defs A -- )` | `GO` | compile every definition and write `iv:main` |
+
+A call in L0 binds when it is parsed, so Part 1 cannot name a word of Part 2 except through
+these five: any other would be an unknown word, and `tsk.fs` would be refused. The record `C`
+belongs to the target; the language sees it only as the `S` the evaluator passes along. The one
+thing of the target's that Part 1 holds is the first field of `A`, the next wire number, which it
+starts at 0 and never reads.
+
+`tests/seam.sh` checks the split: Part 1 spells no IVM name, and Part 1 with a target that
+compiles nothing (five stub words) is an L0 interpreter that prints what `boot/tsk.iv` prints on
+every test. A second target would be a new Part 2 that defines the five words. Not yet tried: a
+second net dialect, which should need new lowering words and nothing else; if it needs more, the
+contract belongs lower down.
+
+The split changed word ids, so it is a new fixpoint: stage 3 (`stages/README.md`).
+
 ## Bootstrapping without Python
 
 The question from 2026-12-04: what would it take for this Forth to bootstrap itself onto the

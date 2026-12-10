@@ -68,6 +68,8 @@ jobs:
         run: tests/boot.sh
       - name: Every kept compiler, and each builds the next
         run: if [ -x tests/stages.sh ]; then tests/stages.sh; else echo "no stages yet"; fi
+      - name: The seam (the language apart from the IVM target; the language alone interprets every test)
+        run: tests/seam.sh
       - name: Rung 4 without Python (its seed writes itself; its tsk writes boot/tsk.iv and its own net)
         timeout-minutes: 30
         run: spike/rung4/build.sh
