@@ -74,3 +74,6 @@ jobs:
       - name: Rung 5 (cogen on a Turing machine and a WHILE interpreter)
         timeout-minutes: 20
         run: MEMCAP= TIMEOUT=timeout spike/rung5/check.sh
+      - name: The ladder without the IVM (l0, a C machine for L0; each step compared with the IVM's)
+        timeout-minutes: 30
+        run: l0/check.sh
