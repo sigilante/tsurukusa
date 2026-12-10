@@ -10,19 +10,17 @@
 \ skipped). EVAL walks a body and calls a domain at the three
 \ places where interpreting and compiling differ: a primitive (compute, or write its
 \ equation), an IF (run one arm, or compile both arms and the rest as fragments), and a
-\ call (run the body, or write a graft). Mode 0 is the number domain, mode 1 the wire domain.
+\ call (run the body, or write a graft); it also takes each item, and ends, through the
+\ domain. Mode 0 is the number domain, mode 1 the wire domain.
 \
 \ The file has two parts. The first is L0 itself: the reader, the dictionary, the checker, the
 \ number domain and the evaluator; nothing in it spells the IVM. The second is the IVM target:
 \ the wire domain, which writes nets. They meet at the target contract, five DEFERred words
-\ that the first part calls and the second defines (DESIGN.md, "Where the IVM begins").
+\ that the first part calls and the second defines (DESIGN.md, "Where the IVM begins"). The
+\ second part also uses the first's words, EVAL, and its encodings of items, entries and A.
+\ Errors are printed as lines starting //, which a reader of nets takes as comments.
 \
-\ Compiler state. A = ( fresh . dict ): the next wire number and the dictionary. While a
-\ fragment (a net) is compiled, C = ( A . ( stack . ( io . ( o . ( name . ( end . items ) ) ) ) ) ):
-\ the compile-time stack (wire numbers, top first), the wire carrying IO, the wire of the
-\ fragment's outputs, its name, how it ends, and the items still to compile. A name is a
-\ list of segments ( kind . n ), last first, printed as tsk:w3::t5. An end is ( 0 . 0 ),
-\ deliver to the outputs, or ( 1 . name ), graft that continuation.
+\ State. A = ( fresh . dict ): the next wire number (the target's) and the dictionary.
 \ Interpreter state. N = ( stack . ( defs . items ) ), the stack holding values; defs holds the
 \ bodies, the dictionary only names and effects.
 \ Dictionary entries: ( name . ( id . ( ins . ( outs . body ) ) ) ).
@@ -126,7 +124,7 @@
   ELSE UNCONS ROT ROT H@ ROT DUP ROT STR=
     IF DROP NIP 1 ELSE SWAP DROP SWAP FIND THEN
   THEN ;
-\ The latest entry with this id (a definition comes after its DEFER).
+\ The latest entry with this id (a definition comes after its DEFER). Used by the target.
 : FIND-ID ( id d -- e f )
   NIL? IF DROP DROP 0 0
   ELSE UNCONS ROT ROT T1@ ROT DUP ROT =
@@ -138,6 +136,8 @@
 \ A = ( fresh . dict ). The language keeps the dictionary; fresh is the target's (the next
 \ wire number), started at 0 and passed along untouched.
 : ADD-DICT ( A e -- A ) SWAP UNPAIR ROT SWAP CONS PAIR ;
+
+\ ---- Records: taking items ----
 
 \ Taking the next item from a record ( X . items ), and taking all the rest. N uses them
 \ directly; the target lifts them through its own record.
@@ -429,6 +429,12 @@ DEFER CK ( K items -- K )
 : MAIN ( -- ) 0 NIL 0 0 NIL PAIR PTOP NIP NOMAIN GO ;
 
 \ ==== Part 2: the IVM target. It defines the contract's words ====
+
+\ While a fragment (a net) is compiled, C = ( A . ( stack . ( io . ( o . ( name . ( end .
+\ items ) ) ) ) ) ): the compile-time stack (wire numbers, top first), the wire carrying IO, the
+\ wire of the fragment's outputs, its name, how it ends, and the items still to compile. A name
+\ is a list of segments ( kind . n ), last first, printed as tsk:w3::t5. An end is ( 0 . 0 ),
+\ deliver to the outputs, or ( 1 . name ), graft that continuation.
 
 \ ---- Output: wires ----
 

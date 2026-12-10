@@ -227,7 +227,7 @@ readable, and runnable by `inets`, on their own.
 
 | Part | Sections | What it is |
 |---|---|---|
-| 1. The language | stack and logic, lists, output, reading tokens, the dictionary, the global A, the number domain, the target contract, the evaluator, classifying, parsing, checking, definitions, running `MAIN` | L0 itself: a reader, a checker and an interpreter. Nothing here spells the IVM. |
+| 1. The language | stack and logic, lists, output, reading tokens, the dictionary, the global A, the number domain, the target contract, the evaluator, classifying, parsing, checking, definitions, running `MAIN` | L0 itself: a reader, a checker and an interpreter. No IVM name appears in its code; its errors go out as lines starting `//`, which a reader of nets takes as comments. |
 | 2. The IVM target | wire output, lowering, fresh wires, the fragment record C, fragments, the wire domain (primitives, then `IF`), compiling everything | the wire domain: nets for the IVM, in Hedera text |
 
 They meet at the *target contract*, five words that Part 1 declares with `DEFER` and calls, and
@@ -242,14 +242,32 @@ Part 2 defines:
 | `COMPILE-ALL` | `( defs A -- )` | `GO` | compile every definition and write `iv:main` |
 
 A call in L0 binds when it is parsed, so Part 1 cannot name a word of Part 2 except through
-these five: any other would be an unknown word, and `tsk.fs` would be refused. The record `C`
-belongs to the target; the language sees it only as the `S` the evaluator passes along. The one
-thing of the target's that Part 1 holds is the first field of `A`, the next wire number, which it
-starts at 0 and never reads.
+these five. Any other is parsed as an unknown word, which the checker reports, and `tsk.fs` is
+refused. The record `C` belongs to the target; the language sees it only as the `S` the
+evaluator passes along, and it reserves mode 1 of the evaluator for the target. The one thing of
+the target's that Part 1 holds is the first field of `A`, the next wire number, which it starts
+at 0 and never reads.
 
-`tests/seam.sh` checks the split: Part 1 spells no IVM name, and Part 1 with a target that
-compiles nothing (five stub words) is an L0 interpreter that prints what `boot/tsk.iv` prints on
-every test. A second target would be a new Part 2 that defines the five words. Not yet tried: a
+The five words are all that Part 1 calls of Part 2, not all that Part 2 takes from Part 1. A
+target also uses `EVAL` (to compile a fragment's items), the encodings of items (`( 0 . n )` to
+`( 5 . tok )`, `tsk.fs`'s header), of dictionary entries (`ID-OF`, `INS-OF`, `BODY-OF`, `FIND-ID`)
+and of `A` and `defs`, and Part 1's list and record words. Some of those words (`LEN`, `RANGE`,
+`SP`, `INS-OF`, `FIND-ID`, the deeper getters) only the target calls; they stay in Part 1
+because moving them would change word ids for nothing.
+
+Two things the compiler checks, and one it does not. A contract word defined with another effect
+than its `DEFER` is refused (`` `W-END` is defined again with another effect``). A word of Part 1
+defined again in Part 2 would replace its body for every caller, silently; `tests/seam.sh`
+refuses that. A contract word left with no body is not refused by `tsk.fs` (it compiles to an
+empty body), though `l0` refuses it when it loads; `tests/seam.sh` checks that Part 2 defines all
+five.
+
+`tests/seam.sh` checks the split: no IVM name appears literally in Part 1's code; the contract
+is declared and defined; Part 2 defines none of Part 1's words; and Part 1 with a target that
+compiles nothing (five stub words) is an L0 interpreter that prints what `tsk.fs`'s own
+interpreter prints on every test, writes nothing for a program `tsk.fs` compiles, and writes the
+same errors for one it refuses. The name check is lexical: it would not see an IVM name spelled
+in character codes. A second target would be a new Part 2 that defines the five words. Not yet tried: a
 second net dialect, which should need new lowering words and nothing else; if it needs more, the
 contract belongs lower down.
 
