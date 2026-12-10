@@ -93,22 +93,40 @@ own words; anything else (`/MOD`, which no compiled program here uses) is refuse
 SKIlark (interpreted, unfuelled) on the case's dynamic input, and compares its whole output with the case's `want:`;
 SKIlark's final stack must be empty, as an error shows there. It is slow (minutes per case) and not in CI. It needs a
 SKIlark checkout (`SKILARK`, default `~/Code/ski/SKIlark`); `RUNCAP` (default 1800 s), `MEMCAP` and `TIMEOUT` are as
-in its header. On 2026-12-10, every Turing machine
-case and two WHILE cases printed their `want:` on SKIlark:
+in its header. SKIlark spends at most 5,000,000 contractions in each reduction call (a stretch between two I/O stops,
+say) and has no flag to raise that ([SKIlark#40](https://github.com/sigilante/SKIlark/issues/40)); `STEPS=n` runs it
+through `joy/steps.py`, which sets the budget to `n`. SKIlark reduces with its own Python reducer by default; with
+`AVON` (the path of an [Avon](https://github.com/sigilante/avon) binary, built with `make`) and `SKIJACK_REDUCER=avon`
+it uses Avon, and `SKIJACK_AVON_STRATEGY=share` makes Avon share terms rather than copy them. On 2026-12-10 (SKIlark
+6d10046, Avon 6720ec6), every case that ends printed its `want:` on SKIlark:
 
-| case | SKIlark steps |
-|---|---|
-| `tm-straight` | 1,593,613 |
-| `tm-left` | 1,432,725 |
-| `tm-first0` | 2,838,445 |
-| `tm-first0-pad` | 2,851,612 |
-| `tm-incr` | 5,456,241 |
-| `tm-carry` | 5,510,478 |
-| `while-reverse` | 4,498,478 |
-| `while-reverse-pad` | 5,099,645 |
+| case | SKIlark steps, default reducer | Avon, share |
+|---|---|---|
+| `tm-straight` | 1,593,613 | 924,326 |
+| `tm-left` | 1,432,725 | 892,378 |
+| `tm-first0` | 2,838,445 | 1,570,425 |
+| `tm-first0-pad` | 2,851,612 | 1,575,925 |
+| `tm-incr` | 5,456,241 | 2,929,883 |
+| `tm-carry` | 5,510,478 | 3,040,973 |
+| `while-reverse` | 4,498,478 | 2,189,692 |
+| `while-reverse-pad` | 5,099,645 | 2,345,365 |
+| `while-append` | 17,134,061 | 4,682,545 |
+| `while-times` | not finished | 9,145,965 |
 
-`while-append` and `while-times` were stopped after 30 minutes each, without output. Their result on SKIlark is not
-known.
+The Avon column is
+
+    AVON=/path/to/avon SKIJACK_REDUCER=avon SKIJACK_AVON_STRATEGY=share STEPS=500000000 joy/check.sh
+
+which took 154 s for all ten (timed by hand, not logged), at most 1.8 GB (`while-times`). In the default column,
+`while-append` and `while-times` need more than the default budget: with `STEPS=50000000 RUNCAP=14400`,
+`while-append` passed in about two hours and `while-times` was stopped after four hours without output. With Avon
+copying terms (its default strategy), `while-times` did not finish within 500,000,000 contractions either.
+
+So the slowness of `while-times` comes from SKIlark's copying, not from the program: on ivm its compiled program costs
+154,925 interactions against `while-append`'s 141,517. Our reading of why, not isolated by a run: copying makes a `dup`
+of an unreduced term do its work twice, and a loop inside a loop compounds that. Sharing also cuts the steps of the
+other eight cases by 1.6 to 2.2 times, and `while-append`'s by 3.7. SKIlark's count leaves out the work it does at each I/O
+stop, so the steps understate the time.
 
 ## Not yet
 
