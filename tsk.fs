@@ -10,17 +10,22 @@
 \ skipped). EVAL walks a body and calls a domain at the three
 \ places where interpreting and compiling differ: a primitive (compute, or write its
 \ equation), an IF (run one arm, or compile both arms and the rest as fragments), and a
-\ call (run the body, or write a graft). Mode 0 is the number domain, mode 1 the wire domain.
+\ call (run the body, or write a graft); it also takes each item, and ends, through the
+\ domain. Mode 0 is the number domain, mode 1 the wire domain.
 \
-\ Compiler state. A = ( fresh . dict ): the next wire number and the dictionary. While a
-\ fragment (a net) is compiled, C = ( A . ( stack . ( io . ( o . ( name . ( end . items ) ) ) ) ) ):
-\ the compile-time stack (wire numbers, top first), the wire carrying IO, the wire of the
-\ fragment's outputs, its name, how it ends, and the items still to compile. A name is a
-\ list of segments ( kind . n ), last first, printed as tsk:w3::t5. An end is ( 0 . 0 ),
-\ deliver to the outputs, or ( 1 . name ), graft that continuation.
+\ The file has two parts. The first is L0 itself: the reader, the dictionary, the checker, the
+\ number domain and the evaluator; nothing in it spells the IVM. The second is the IVM target:
+\ the wire domain, which writes nets. They meet at the target contract, five DEFERred words
+\ that the first part calls and the second defines (DESIGN.md, "Where the IVM begins"). The
+\ second part also uses the first's words, EVAL, and its encodings of items, entries and A.
+\ Errors are printed as lines starting //, which a reader of nets takes as comments.
+\
+\ State. A = ( fresh . dict ): the next wire number (the target's) and the dictionary.
 \ Interpreter state. N = ( stack . ( defs . items ) ), the stack holding values; defs holds the
 \ bodies, the dictionary only names and effects.
 \ Dictionary entries: ( name . ( id . ( ins . ( outs . body ) ) ) ).
+
+\ ==== Part 1: the language ====
 
 \ ---- Stack and logic ----
 
@@ -63,28 +68,6 @@
 : .STR ( l -- ) NIL? IF DROP ELSE UNCONS SWAP EMIT .STR THEN ;
 : SP ( -- ) 32 EMIT ;
 : NL ( -- ) 10 EMIT ;
-: .IND ( -- ) 32 EMIT 32 EMIT ;
-: .W ( n -- ) 119 EMIT . ;
-
-\ ---- Lowering: the only words that spell IVM agents or IVM host extrinsics ----
-
-: L-NS ( -- ) ." tsk:" ;
-: L-X ( -- ) ." ivm:x(" ;
-: L-Y ( -- ) ." ivm:y(" ;
-: L-ERA ( -- ) ." ivm:eraser" ;
-: L-N32 ( -- ) ." ivm:n32#" ;
-: L-GRAFT ( -- ) ." ivm:graft[" ;
-: L-MERGE ( -- ) ." ivm:ext:merge[" ;
-: L-ARITH ( -- ) ." vi:n32:" ;
-: L-PRINT ( -- ) ." root:io:print_char" ;
-: L-KEY ( -- ) ." ivm:ext:split[root:io:read_char](" ;
-: L-BRANCH ( -- ) ." ivm:ext:merge[ivm:branch](ivm:branch[" ;
-
-: .REST ( items -- ) UNCONS NIL? IF DROP .W ELSE L-X SWAP .W SP .REST ." )" THEN ;
-: .BUNDLE ( io items -- ) NIL? IF DROP .W ELSE L-X SWAP .W SP .REST ." )" THEN ;
-: .NAME ( name -- ) UNCONS NIL? IF DROP L-NS ELSE .NAME ." ::" THEN UNPAIR SWAP EMIT . ;
-: .YL ( a f -- ) SWAP .IND .W ."  = " L-Y DUP .W SP 1 + .W ." )" NL ;
-: .XL ( p f -- ) SWAP .IND .W ."  = " L-X DUP .W SP 1 + .W ." )" NL ;
 
 \ ---- Reading tokens ----
 
@@ -141,162 +124,27 @@
   ELSE UNCONS ROT ROT H@ ROT DUP ROT STR=
     IF DROP NIP 1 ELSE SWAP DROP SWAP FIND THEN
   THEN ;
-\ The latest entry with this id (a definition comes after its DEFER).
+\ The latest entry with this id (a definition comes after its DEFER). Used by the target.
 : FIND-ID ( id d -- e f )
   NIL? IF DROP DROP 0 0
   ELSE UNCONS ROT ROT T1@ ROT DUP ROT =
     IF DROP NIP 1 ELSE SWAP DROP SWAP FIND-ID THEN
   THEN ;
 
-\ ---- The globals A and the fragment record C ----
+\ ---- The global A ----
 
-: A-FRESH@ ( A -- A f ) UNPAIR OVER -ROT PAIR SWAP ;
-: A-BUMP ( A n -- A ) SWAP UNPAIR ROT ROT + SWAP PAIR ;
-: A-WIRES ( A n -- A l ) SWAP A-FRESH@ ROT SWAP OVER RANGE -ROT A-BUMP SWAP ;
+\ A = ( fresh . dict ). The language keeps the dictionary; fresh is the target's (the next
+\ wire number), started at 0 and passed along untouched.
 : ADD-DICT ( A e -- A ) SWAP UNPAIR ROT SWAP CONS PAIR ;
 
-: FRESH@ ( C -- C f ) UNPAIR SWAP UNPAIR OVER -ROT PAIR ROT PAIR SWAP ;
-: DICT@ ( C -- C d ) UNPAIR SWAP UNPAIR DUP -ROT PAIR ROT PAIR SWAP ;
-: BUMP ( C n -- C ) SWAP UNPAIR ROT ROT UNPAIR -ROT + SWAP PAIR SWAP PAIR ;
-: STACK@ ( C -- C s ) UNPAIR DUP UNPAIR DROP -ROT PAIR SWAP ;
-: IO@ ( C -- C io ) UNPAIR DUP UNPAIR NIP UNPAIR DROP -ROT PAIR SWAP ;
-: O@ ( C -- C o ) UNPAIR DUP UNPAIR NIP UNPAIR NIP UNPAIR DROP -ROT PAIR SWAP ;
-: NAME@ ( C -- C n ) UNPAIR DUP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR DROP -ROT PAIR SWAP ;
-: END@ ( C -- C e ) UNPAIR DUP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR DROP -ROT PAIR SWAP ;
-: PUSH ( C w -- C ) SWAP UNPAIR ROT SWAP UNPAIR -ROT CONS SWAP PAIR PAIR ;
-: POP ( C -- C w ) UNPAIR UNPAIR SWAP UNCONS ROT PAIR ROT SWAP PAIR SWAP ;
-: IO! ( C io -- C ) SWAP UNPAIR ROT SWAP UNPAIR UNPAIR NIP ROT SWAP PAIR PAIR PAIR ;
-: POPN ( C n -- C l ) DUP 0 = IF DROP NIL ELSE 1 - SWAP POP ROT ROT SWAP POPN ROT SWAP CONS THEN ;
-: PUSHL ( C l -- C ) NIL? IF DROP ELSE UNCONS ROT SWAP PUSHL SWAP PUSH THEN ;
-: .BUNDLE-C ( C -- C ) IO@ SWAP STACK@ ROT SWAP .BUNDLE ;
+\ ---- Records: taking items ----
 
-\ Taking the next item from C (and from N), and taking all the rest: one word per level of
-\ the record, each lifting the one below.
+\ Taking the next item from a record ( X . items ), and taking all the rest. N uses them
+\ directly; the target lifts them through its own record.
 : TK1 ( EI -- EI item f ) UNPAIR NIL? IF PAIR 0 0 ELSE UNCONS ROT SWAP PAIR SWAP 1 THEN ;
-: TK2 ( X -- X item f ) UNPAIR TK1 PAIR -ROT PAIR SWAP UNPAIR ;
-: TK3 ( X -- X item f ) UNPAIR TK2 PAIR -ROT PAIR SWAP UNPAIR ;
-: TK4 ( X -- X item f ) UNPAIR TK3 PAIR -ROT PAIR SWAP UNPAIR ;
-: TK5 ( X -- X item f ) UNPAIR TK4 PAIR -ROT PAIR SWAP UNPAIR ;
-: TAKE ( C -- C item f ) UNPAIR TK5 PAIR -ROT PAIR SWAP UNPAIR ;
 : DR1 ( EI -- EI rest ) UNPAIR NIL ROT SWAP PAIR SWAP ;
-: DR2 ( X -- X rest ) UNPAIR DR1 -ROT PAIR SWAP ;
-: DR3 ( X -- X rest ) UNPAIR DR2 -ROT PAIR SWAP ;
-: DR4 ( X -- X rest ) UNPAIR DR3 -ROT PAIR SWAP ;
-: DR5 ( X -- X rest ) UNPAIR DR4 -ROT PAIR SWAP ;
-: DRAIN ( C -- C rest ) UNPAIR DR5 -ROT PAIR SWAP ;
-
-: WNAME ( id -- name ) 119 SWAP PAIR NIL CONS ;
-: RET-END ( -- e ) 0 0 PAIR ;
-: GRAFT-END ( name -- e ) 1 SWAP PAIR ;
-
-\ ---- Fragments ----
-
-: .HEADER ( C -- C ) NAME@ .NAME ."  {" NL .IND ." ^ = " L-X .BUNDLE-C SP O@ .W ." )" NL ;
-\ Start a fragment: its IO and output wires are the next two.
-: MKC ( A name stack end items -- C )
-  PAIR ROT SWAP PAIR ROT A-FRESH@ SWAP 2 A-BUMP -ROT DUP 1 + ROT PAIR PAIR ROT SWAP PAIR PAIR .HEADER ;
-: .ENDING ( C -- C )
-  END@ UNPAIR SWAP
-  IF .IND L-GRAFT .NAME ." ] = " L-X .BUNDLE-C SP O@ .W ." )" NL
-  ELSE DROP .IND O@ .W ."  = " .BUNDLE-C NL
-  THEN ." }" NL NL ;
-
-\ ---- The wire domain: primitives, C -> C ----
-
-: C-DUP ( C -- C ) POP SWAP FRESH@ ROT OVER .YL DUP 1 + ROT SWAP PUSH SWAP PUSH 2 BUMP ;
-: C-DROP ( C -- C ) POP .IND .W ."  = " L-ERA NL ;
-: C-SWAP ( C -- C ) POP SWAP POP ROT ROT SWAP PUSH SWAP PUSH ;
-: C-OVER ( C -- C ) POP SWAP POP SWAP FRESH@ ROT OVER .YL DUP ROT SWAP PUSH ROT PUSH SWAP 1 + PUSH 2 BUMP ;
-: C-ROT ( C -- C ) POP SWAP POP SWAP POP ROT ROT SWAP PUSH ROT PUSH SWAP PUSH ;
-: .BINX ( X -- )
-  UNPAIR UNPAIR UNPAIR SWAP .IND .W ROT ."  = " L-MERGE L-ARITH .STR ." ](" SWAP .W SP .W ." )" NL ;
-: C-BIN ( C op -- C )
-  SWAP POP SWAP POP SWAP FRESH@ DUP ROT SWAP PUSH 1 BUMP -ROT PAIR ROT SWAP PAIR ROT SWAP PAIR .BINX ;
-: .REML ( f -- ) .IND DUP .W ."  = " L-MERGE L-ARITH ." rem](" DUP 2 + .W SP 4 + .W ." )" NL ;
-: .DIVL ( f -- ) .IND DUP 1 + .W ."  = " L-MERGE L-ARITH ." div](" DUP 3 + .W SP 5 + .W ." )" NL ;
-: .DIVMOD ( b a f -- ) SWAP OVER .YL SWAP OVER 2 + .YL DUP .REML .DIVL ;
-: C-DIVMOD ( C -- C )
-  POP SWAP POP SWAP FRESH@ SWAP OVER 4 + PUSH OVER 5 + PUSH 6 BUMP -ROT PAIR ROT SWAP UNPAIR .DIVMOD ;
-: .PAIRL ( b a f -- ) .IND .W ."  = " L-X .W SP .W ." )" NL ;
-: C-PAIR ( C -- C ) POP SWAP POP SWAP FRESH@ SWAP OVER PUSH 1 BUMP -ROT PAIR ROT SWAP UNPAIR .PAIRL ;
-: C-UNPAIR ( C -- C ) POP SWAP FRESH@ SWAP OVER PUSH OVER 1 + PUSH 2 BUMP -ROT .XL ;
-: .KEYL ( io f -- ) .IND SWAP .W ."  = " L-KEY DUP .W SP 1 + .W ." )" NL ;
-: C-KEY ( C -- C ) FRESH@ SWAP IO@ ROT SWAP OVER .KEYL DUP 1 + ROT SWAP IO! SWAP PUSH 2 BUMP ;
-: .EMITL ( c io f -- ) SWAP .IND .W ."  = " L-MERGE L-PRINT ." ](" SWAP .W SP .W ." )" NL ;
-: C-EMIT ( C -- C ) POP SWAP FRESH@ SWAP IO@ -ROT OVER IO! 1 BUMP -ROT PAIR ROT SWAP UNPAIR .EMITL ;
-: .CHARL ( ch io f -- ) SWAP .IND .W ."  = " L-MERGE L-PRINT ." ](" L-N32 SWAP . SP .W ." )" NL ;
-: CHAR-CORE ( C ch -- C ) SWAP FRESH@ SWAP IO@ -ROT OVER IO! 1 BUMP -ROT PAIR ROT SWAP UNPAIR .CHARL ;
-: C-DOTQ ( C chars -- C ) NIL? IF DROP ELSE UNCONS -ROT CHAR-CORE SWAP C-DOTQ THEN ;
-: C-LIT ( C n -- C ) SWAP FRESH@ ROT OVER .IND .W ."  = " L-N32 . NL PUSH 1 BUMP ;
-
-\ A call: pop the inputs, take fresh wires for the outputs and the new IO, graft the word.
-: OUTS-OF-Q ( Q -- Q outs ) DUP UNPAIR DROP UNPAIR NIP UNPAIR DROP ;
-: .CALLQ ( Q f -- )
-  SWAP UNPAIR SWAP UNPAIR UNPAIR .IND L-GRAFT L-NS ." w" . ." ] = " L-X -ROT .BUNDLE SP
-  2DUP + -ROT RANGE .BUNDLE ." )" NL ;
-: C-CALLE ( C e -- C )
-  UNPAIR NIP UNPAIR UNPAIR UNPAIR DROP ROT PAIR -ROT POPN ROT PAIR
-  SWAP IO@ ROT SWAP PAIR
-  SWAP FRESH@ ROT OUTS-OF-Q -ROT OVER .CALLQ
-  PAIR SWAP OVER UNPAIR + IO! OVER UNPAIR SWAP RANGE PUSHL OVER UNPAIR DROP 1 + BUMP NIP ;
-: C-CALLID ( C id -- C ) SWAP DICT@ ROT SWAP FIND-ID IF C-CALLE ELSE DROP THEN ;
-
-: D-D ( C code -- C )
-  DUP 17 = IF DROP C-PAIR ELSE DUP 18 = IF DROP C-UNPAIR ELSE DUP 19 = IF DROP C-KEY
-  ELSE 20 = IF C-EMIT THEN THEN THEN THEN ;
-: D-C ( C code -- C )
-  DUP 13 = IF DROP 109 117 108 S3 C-BIN ELSE DUP 14 = IF DROP 101 113 S2 C-BIN
-  ELSE DUP 15 = IF DROP 108 116 S2 C-BIN ELSE DUP 16 = IF DROP C-DIVMOD ELSE D-D THEN THEN THEN THEN ;
-: D-B ( C code -- C )
-  DUP 9 = IF DROP C-OVER ELSE DUP 10 = IF DROP C-ROT ELSE DUP 11 = IF DROP 97 100 100 S3 C-BIN
-  ELSE DUP 12 = IF DROP 115 117 98 S3 C-BIN ELSE D-C THEN THEN THEN THEN ;
-: DISPATCH ( C code -- C )
-  DUP 6 = IF DROP C-DUP ELSE DUP 7 = IF DROP C-DROP
-  ELSE DUP 8 = IF DROP C-SWAP ELSE D-B THEN THEN THEN ;
-
-: STEP-W ( C item -- C )
-  UNPAIR SWAP DUP 0 = IF DROP C-LIT ELSE DUP 1 = IF DROP DISPATCH
-  ELSE DUP 2 = IF DROP C-CALLID ELSE 4 = IF C-DOTQ ELSE DROP THEN THEN THEN THEN ;
-
-\ ---- The wire domain: IF. Close this fragment with a branch; compile the THEN arm, the
-\ ELSE arm and the rest as fragments of their own ----
 
 DEFER EVAL ( S mode -- S )
-
-: FRAG ( A name stack end items -- C ) MKC 1 EVAL ;
-
-: .NE-LINE ( f i -- ) .IND SWAP .W ."  = " L-MERGE L-ARITH ." ne](" L-N32 ." 0 " .W ." )" NL ;
-: .SUBNAME ( name s k -- ) SWAP PAIR SWAP CONS .NAME ;
-: .BR-LINE ( C i -- C )
-  .IND DUP .W ."  = " L-BRANCH SWAP NAME@ ROT 1 +
-  OVER OVER 101 .SUBNAME ." , " 116 .SUBNAME ." ] " L-X .BUNDLE-C SP O@ .W ." ))" NL ." }" NL NL ;
-\ Pop the flag, write the branch, close the fragment; s is the IF's number.
-: EMIT-BR ( C -- C s ) POP SWAP FRESH@ ROT OVER .NE-LINE SWAP 2 BUMP SWAP DUP ROT SWAP .BR-LINE SWAP 1 + ;
-
-\ F = ( name . ( end . ( s . ( d . ( then . ( else . rest ) ) ) ) ) ).
-: F-NAME ( F -- F x ) H@ ;
-: F-END ( F -- F x ) T1@ ;
-: F-S ( F -- F x ) T2@ ;
-: F-D ( F -- F x ) T3@ ;
-: F-THEN ( F -- F x ) T4@ ;
-: F-ELSE ( F -- F x ) T5@ ;
-: F-REST ( F -- F x ) TL6@ ;
-: SUBN ( F k -- F n ) SWAP F-S ROT SWAP PAIR SWAP F-NAME ROT SWAP CONS ;
-: TR-OF ( R -- TR ) UNPAIR SWAP UNPAIR ROT PAIR PAIR ;
-\ An arm of kind k (116 THEN, 101 ELSE): P = ( name . ( end . items ) ), and d.
-: ARM-P ( F k -- P d )
-  2DUP SUBN NIP SWAP 116 = IF SWAP F-THEN ELSE SWAP F-ELSE THEN
-  SWAP 107 SUBN GRAFT-END ROT PAIR ROT SWAP PAIR SWAP F-D NIP ;
-: ARM ( A F k -- A F d1 )
-  OVER SWAP ARM-P PAIR ROT SWAP UNPAIR ROT SWAP A-WIRES ROT UNPAIR UNPAIR PAIR -ROT SWAP ROT UNPAIR
-  FRAG STACK@ LEN SWAP UNPAIR DROP -ROT ;
-: CONT ( d1 A F -- C )
-  107 SUBN SWAP F-END SWAP F-REST NIP PAIR PAIR ROT ROT SWAP A-WIRES ROT UNPAIR UNPAIR PAIR -ROT SWAP
-  ROT UNPAIR FRAG ;
-: W-IF ( C TE rest -- C )
-  PAIR SWAP EMIT-BR SWAP STACK@ LEN ROT SWAP PAIR ROT TR-OF SWAP UNPAIR ROT PAIR PAIR
-  SWAP END@ SWAP NAME@ ROT PAIR ROT SWAP UNPAIR ROT PAIR PAIR SWAP UNPAIR DROP SWAP
-  116 ARM -ROT 101 ARM DROP CONT ;
 
 \ ---- The number domain ----
 
@@ -358,12 +206,22 @@ DEFER EVAL ( S mode -- S )
 : IF-N ( N TE -- N )
   SWAP N-POP ROT UNPAIR ROT IF DROP ELSE NIP THEN SWAP N-DRAIN -ROT SWAP N-SETI 0 EVAL SWAP N-SETI 0 EVAL ;
 
+\ ---- The target contract ----
+\ Mode 1 of the evaluator is the target's: these words are all the language asks of it, and the
+\ target part below defines each of them. S is then the target's record, C.
+
+DEFER W-TAKE ( C -- C item f )
+DEFER W-STEP ( C item -- C )
+DEFER W-IF ( C TE -- C )
+DEFER W-END ( C -- C )
+DEFER COMPILE-ALL ( defs A -- )
+
 \ ---- The evaluator: one walk, the domain chosen by mode ----
 
-: TAKE-M ( S mode -- S item f ) IF TAKE ELSE N-TAKE THEN ;
-: STEP-M ( mode S item -- mode S ) ROT DUP IF -ROT STEP-W ELSE -ROT STEP-N THEN ;
-: IF-M ( S TE mode -- S ) IF SWAP DRAIN ROT SWAP W-IF ELSE IF-N THEN ;
-: END-M ( S mode -- S ) IF .ENDING THEN ;
+: TAKE-M ( S mode -- S item f ) IF W-TAKE ELSE N-TAKE THEN ;
+: STEP-M ( mode S item -- mode S ) ROT DUP IF -ROT W-STEP ELSE -ROT STEP-N THEN ;
+: IF-M ( S TE mode -- S ) IF W-IF ELSE IF-N THEN ;
+: END-M ( S mode -- S ) IF W-END THEN ;
 : EVAL-ITEM ( mode S item -- S ) DUP UNPAIR DROP 3 = IF UNPAIR NIP ROT IF-M ELSE STEP-M SWAP EVAL THEN ;
 : EVAL ( S mode -- S ) SWAP OVER TAKE-M IF EVAL-ITEM ELSE DROP SWAP END-M THEN ;
 
@@ -558,7 +416,199 @@ DEFER CK ( K items -- K )
         ELSE ." // error: `" .STR ." ` outside a definition" NL ERR+ PTOP
   THEN THEN THEN THEN ;
 
-\ ---- Compiling everything, or running MAIN ----
+\ ---- Running MAIN, or compiling everything ----
+
+: RUN-MAIN ( defs A -- ) DROP S-MAIN OVER FIND DROP BODY-OF PAIR NIL SWAP PAIR 0 EVAL DROP ;
+
+\ mode = run + 2 * errors. A program with errors is refused, as the seed refuses it: the errors
+\ are printed as they are found, and no net is written and nothing is run.
+: MAIN? ( A -- A f ) TL1@ S-MAIN SWAP FIND NIP ;
+: NOMAIN ( mode defs A -- mode defs A ) MAIN? IF ELSE ." // error: no MAIN" NL ROT 2 + -ROT THEN ;
+: GO ( mode defs A -- )
+  ROT 2 /MOD IF DROP DROP DROP ELSE IF RUN-MAIN ELSE COMPILE-ALL THEN THEN ;
+: MAIN ( -- ) 0 NIL 0 0 NIL PAIR PTOP NIP NOMAIN GO ;
+
+\ ==== Part 2: the IVM target. It defines the contract's words ====
+
+\ While a fragment (a net) is compiled, C = ( A . ( stack . ( io . ( o . ( name . ( end .
+\ items ) ) ) ) ) ): the compile-time stack (wire numbers, top first), the wire carrying IO, the
+\ wire of the fragment's outputs, its name, how it ends, and the items still to compile. A name
+\ is a list of segments ( kind . n ), last first, printed as tsk:w3::t5. An end is ( 0 . 0 ),
+\ deliver to the outputs, or ( 1 . name ), graft that continuation.
+
+\ ---- Output: wires ----
+
+: .IND ( -- ) 32 EMIT 32 EMIT ;
+: .W ( n -- ) 119 EMIT . ;
+
+\ ---- Lowering: the only words that spell IVM agents or IVM host extrinsics ----
+
+: L-NS ( -- ) ." tsk:" ;
+: L-X ( -- ) ." ivm:x(" ;
+: L-Y ( -- ) ." ivm:y(" ;
+: L-ERA ( -- ) ." ivm:eraser" ;
+: L-N32 ( -- ) ." ivm:n32#" ;
+: L-GRAFT ( -- ) ." ivm:graft[" ;
+: L-MERGE ( -- ) ." ivm:ext:merge[" ;
+: L-ARITH ( -- ) ." vi:n32:" ;
+: L-PRINT ( -- ) ." root:io:print_char" ;
+: L-KEY ( -- ) ." ivm:ext:split[root:io:read_char](" ;
+: L-BRANCH ( -- ) ." ivm:ext:merge[ivm:branch](ivm:branch[" ;
+
+: .REST ( items -- ) UNCONS NIL? IF DROP .W ELSE L-X SWAP .W SP .REST ." )" THEN ;
+: .BUNDLE ( io items -- ) NIL? IF DROP .W ELSE L-X SWAP .W SP .REST ." )" THEN ;
+: .NAME ( name -- ) UNCONS NIL? IF DROP L-NS ELSE .NAME ." ::" THEN UNPAIR SWAP EMIT . ;
+: .YL ( a f -- ) SWAP .IND .W ."  = " L-Y DUP .W SP 1 + .W ." )" NL ;
+: .XL ( p f -- ) SWAP .IND .W ."  = " L-X DUP .W SP 1 + .W ." )" NL ;
+
+\ ---- The global A: fresh wires ----
+
+: A-FRESH@ ( A -- A f ) UNPAIR OVER -ROT PAIR SWAP ;
+: A-BUMP ( A n -- A ) SWAP UNPAIR ROT ROT + SWAP PAIR ;
+: A-WIRES ( A n -- A l ) SWAP A-FRESH@ ROT SWAP OVER RANGE -ROT A-BUMP SWAP ;
+
+\ ---- The fragment record C ----
+
+: FRESH@ ( C -- C f ) UNPAIR SWAP UNPAIR OVER -ROT PAIR ROT PAIR SWAP ;
+: DICT@ ( C -- C d ) UNPAIR SWAP UNPAIR DUP -ROT PAIR ROT PAIR SWAP ;
+: BUMP ( C n -- C ) SWAP UNPAIR ROT ROT UNPAIR -ROT + SWAP PAIR SWAP PAIR ;
+: STACK@ ( C -- C s ) UNPAIR DUP UNPAIR DROP -ROT PAIR SWAP ;
+: IO@ ( C -- C io ) UNPAIR DUP UNPAIR NIP UNPAIR DROP -ROT PAIR SWAP ;
+: O@ ( C -- C o ) UNPAIR DUP UNPAIR NIP UNPAIR NIP UNPAIR DROP -ROT PAIR SWAP ;
+: NAME@ ( C -- C n ) UNPAIR DUP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR DROP -ROT PAIR SWAP ;
+: END@ ( C -- C e ) UNPAIR DUP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR NIP UNPAIR DROP -ROT PAIR SWAP ;
+: PUSH ( C w -- C ) SWAP UNPAIR ROT SWAP UNPAIR -ROT CONS SWAP PAIR PAIR ;
+: POP ( C -- C w ) UNPAIR UNPAIR SWAP UNCONS ROT PAIR ROT SWAP PAIR SWAP ;
+: IO! ( C io -- C ) SWAP UNPAIR ROT SWAP UNPAIR UNPAIR NIP ROT SWAP PAIR PAIR PAIR ;
+: POPN ( C n -- C l ) DUP 0 = IF DROP NIL ELSE 1 - SWAP POP ROT ROT SWAP POPN ROT SWAP CONS THEN ;
+: PUSHL ( C l -- C ) NIL? IF DROP ELSE UNCONS ROT SWAP PUSHL SWAP PUSH THEN ;
+: .BUNDLE-C ( C -- C ) IO@ SWAP STACK@ ROT SWAP .BUNDLE ;
+
+\ Taking the next item from C, and taking all the rest: one word per level of the record, each
+\ lifting the one below.
+: TK2 ( X -- X item f ) UNPAIR TK1 PAIR -ROT PAIR SWAP UNPAIR ;
+: TK3 ( X -- X item f ) UNPAIR TK2 PAIR -ROT PAIR SWAP UNPAIR ;
+: TK4 ( X -- X item f ) UNPAIR TK3 PAIR -ROT PAIR SWAP UNPAIR ;
+: TK5 ( X -- X item f ) UNPAIR TK4 PAIR -ROT PAIR SWAP UNPAIR ;
+: W-TAKE ( C -- C item f ) UNPAIR TK5 PAIR -ROT PAIR SWAP UNPAIR ;
+: DR2 ( X -- X rest ) UNPAIR DR1 -ROT PAIR SWAP ;
+: DR3 ( X -- X rest ) UNPAIR DR2 -ROT PAIR SWAP ;
+: DR4 ( X -- X rest ) UNPAIR DR3 -ROT PAIR SWAP ;
+: DR5 ( X -- X rest ) UNPAIR DR4 -ROT PAIR SWAP ;
+: DRAIN ( C -- C rest ) UNPAIR DR5 -ROT PAIR SWAP ;
+
+: WNAME ( id -- name ) 119 SWAP PAIR NIL CONS ;
+: RET-END ( -- e ) 0 0 PAIR ;
+: GRAFT-END ( name -- e ) 1 SWAP PAIR ;
+
+\ ---- Fragments ----
+
+: .HEADER ( C -- C ) NAME@ .NAME ."  {" NL .IND ." ^ = " L-X .BUNDLE-C SP O@ .W ." )" NL ;
+\ Start a fragment: its IO and output wires are the next two.
+: MKC ( A name stack end items -- C )
+  PAIR ROT SWAP PAIR ROT A-FRESH@ SWAP 2 A-BUMP -ROT DUP 1 + ROT PAIR PAIR ROT SWAP PAIR PAIR .HEADER ;
+: W-END ( C -- C )
+  END@ UNPAIR SWAP
+  IF .IND L-GRAFT .NAME ." ] = " L-X .BUNDLE-C SP O@ .W ." )" NL
+  ELSE DROP .IND O@ .W ."  = " .BUNDLE-C NL
+  THEN ." }" NL NL ;
+
+\ ---- The wire domain: primitives, C -> C ----
+
+: C-DUP ( C -- C ) POP SWAP FRESH@ ROT OVER .YL DUP 1 + ROT SWAP PUSH SWAP PUSH 2 BUMP ;
+: C-DROP ( C -- C ) POP .IND .W ."  = " L-ERA NL ;
+: C-SWAP ( C -- C ) POP SWAP POP ROT ROT SWAP PUSH SWAP PUSH ;
+: C-OVER ( C -- C ) POP SWAP POP SWAP FRESH@ ROT OVER .YL DUP ROT SWAP PUSH ROT PUSH SWAP 1 + PUSH 2 BUMP ;
+: C-ROT ( C -- C ) POP SWAP POP SWAP POP ROT ROT SWAP PUSH ROT PUSH SWAP PUSH ;
+: .BINX ( X -- )
+  UNPAIR UNPAIR UNPAIR SWAP .IND .W ROT ."  = " L-MERGE L-ARITH .STR ." ](" SWAP .W SP .W ." )" NL ;
+: C-BIN ( C op -- C )
+  SWAP POP SWAP POP SWAP FRESH@ DUP ROT SWAP PUSH 1 BUMP -ROT PAIR ROT SWAP PAIR ROT SWAP PAIR .BINX ;
+: .REML ( f -- ) .IND DUP .W ."  = " L-MERGE L-ARITH ." rem](" DUP 2 + .W SP 4 + .W ." )" NL ;
+: .DIVL ( f -- ) .IND DUP 1 + .W ."  = " L-MERGE L-ARITH ." div](" DUP 3 + .W SP 5 + .W ." )" NL ;
+: .DIVMOD ( b a f -- ) SWAP OVER .YL SWAP OVER 2 + .YL DUP .REML .DIVL ;
+: C-DIVMOD ( C -- C )
+  POP SWAP POP SWAP FRESH@ SWAP OVER 4 + PUSH OVER 5 + PUSH 6 BUMP -ROT PAIR ROT SWAP UNPAIR .DIVMOD ;
+: .PAIRL ( b a f -- ) .IND .W ."  = " L-X .W SP .W ." )" NL ;
+: C-PAIR ( C -- C ) POP SWAP POP SWAP FRESH@ SWAP OVER PUSH 1 BUMP -ROT PAIR ROT SWAP UNPAIR .PAIRL ;
+: C-UNPAIR ( C -- C ) POP SWAP FRESH@ SWAP OVER PUSH OVER 1 + PUSH 2 BUMP -ROT .XL ;
+: .KEYL ( io f -- ) .IND SWAP .W ."  = " L-KEY DUP .W SP 1 + .W ." )" NL ;
+: C-KEY ( C -- C ) FRESH@ SWAP IO@ ROT SWAP OVER .KEYL DUP 1 + ROT SWAP IO! SWAP PUSH 2 BUMP ;
+: .EMITL ( c io f -- ) SWAP .IND .W ."  = " L-MERGE L-PRINT ." ](" SWAP .W SP .W ." )" NL ;
+: C-EMIT ( C -- C ) POP SWAP FRESH@ SWAP IO@ -ROT OVER IO! 1 BUMP -ROT PAIR ROT SWAP UNPAIR .EMITL ;
+: .CHARL ( ch io f -- ) SWAP .IND .W ."  = " L-MERGE L-PRINT ." ](" L-N32 SWAP . SP .W ." )" NL ;
+: CHAR-CORE ( C ch -- C ) SWAP FRESH@ SWAP IO@ -ROT OVER IO! 1 BUMP -ROT PAIR ROT SWAP UNPAIR .CHARL ;
+: C-DOTQ ( C chars -- C ) NIL? IF DROP ELSE UNCONS -ROT CHAR-CORE SWAP C-DOTQ THEN ;
+: C-LIT ( C n -- C ) SWAP FRESH@ ROT OVER .IND .W ."  = " L-N32 . NL PUSH 1 BUMP ;
+
+\ A call: pop the inputs, take fresh wires for the outputs and the new IO, graft the word.
+: OUTS-OF-Q ( Q -- Q outs ) DUP UNPAIR DROP UNPAIR NIP UNPAIR DROP ;
+: .CALLQ ( Q f -- )
+  SWAP UNPAIR SWAP UNPAIR UNPAIR .IND L-GRAFT L-NS ." w" . ." ] = " L-X -ROT .BUNDLE SP
+  2DUP + -ROT RANGE .BUNDLE ." )" NL ;
+: C-CALLE ( C e -- C )
+  UNPAIR NIP UNPAIR UNPAIR UNPAIR DROP ROT PAIR -ROT POPN ROT PAIR
+  SWAP IO@ ROT SWAP PAIR
+  SWAP FRESH@ ROT OUTS-OF-Q -ROT OVER .CALLQ
+  PAIR SWAP OVER UNPAIR + IO! OVER UNPAIR SWAP RANGE PUSHL OVER UNPAIR DROP 1 + BUMP NIP ;
+: C-CALLID ( C id -- C ) SWAP DICT@ ROT SWAP FIND-ID IF C-CALLE ELSE DROP THEN ;
+
+: D-D ( C code -- C )
+  DUP 17 = IF DROP C-PAIR ELSE DUP 18 = IF DROP C-UNPAIR ELSE DUP 19 = IF DROP C-KEY
+  ELSE 20 = IF C-EMIT THEN THEN THEN THEN ;
+: D-C ( C code -- C )
+  DUP 13 = IF DROP 109 117 108 S3 C-BIN ELSE DUP 14 = IF DROP 101 113 S2 C-BIN
+  ELSE DUP 15 = IF DROP 108 116 S2 C-BIN ELSE DUP 16 = IF DROP C-DIVMOD ELSE D-D THEN THEN THEN THEN ;
+: D-B ( C code -- C )
+  DUP 9 = IF DROP C-OVER ELSE DUP 10 = IF DROP C-ROT ELSE DUP 11 = IF DROP 97 100 100 S3 C-BIN
+  ELSE DUP 12 = IF DROP 115 117 98 S3 C-BIN ELSE D-C THEN THEN THEN THEN ;
+: DISPATCH ( C code -- C )
+  DUP 6 = IF DROP C-DUP ELSE DUP 7 = IF DROP C-DROP
+  ELSE DUP 8 = IF DROP C-SWAP ELSE D-B THEN THEN THEN ;
+
+: W-STEP ( C item -- C )
+  UNPAIR SWAP DUP 0 = IF DROP C-LIT ELSE DUP 1 = IF DROP DISPATCH
+  ELSE DUP 2 = IF DROP C-CALLID ELSE 4 = IF C-DOTQ ELSE DROP THEN THEN THEN THEN ;
+
+\ ---- The wire domain: IF. Close this fragment with a branch; compile the THEN arm, the
+\ ELSE arm and the rest as fragments of their own ----
+
+: FRAG ( A name stack end items -- C ) MKC 1 EVAL ;
+
+: .NE-LINE ( f i -- ) .IND SWAP .W ."  = " L-MERGE L-ARITH ." ne](" L-N32 ." 0 " .W ." )" NL ;
+: .SUBNAME ( name s k -- ) SWAP PAIR SWAP CONS .NAME ;
+: .BR-LINE ( C i -- C )
+  .IND DUP .W ."  = " L-BRANCH SWAP NAME@ ROT 1 +
+  OVER OVER 101 .SUBNAME ." , " 116 .SUBNAME ." ] " L-X .BUNDLE-C SP O@ .W ." ))" NL ." }" NL NL ;
+\ Pop the flag, write the branch, close the fragment; s is the IF's number.
+: EMIT-BR ( C -- C s ) POP SWAP FRESH@ ROT OVER .NE-LINE SWAP 2 BUMP SWAP DUP ROT SWAP .BR-LINE SWAP 1 + ;
+
+\ F = ( name . ( end . ( s . ( d . ( then . ( else . rest ) ) ) ) ) ).
+: F-NAME ( F -- F x ) H@ ;
+: F-END ( F -- F x ) T1@ ;
+: F-S ( F -- F x ) T2@ ;
+: F-D ( F -- F x ) T3@ ;
+: F-THEN ( F -- F x ) T4@ ;
+: F-ELSE ( F -- F x ) T5@ ;
+: F-REST ( F -- F x ) TL6@ ;
+: SUBN ( F k -- F n ) SWAP F-S ROT SWAP PAIR SWAP F-NAME ROT SWAP CONS ;
+: TR-OF ( R -- TR ) UNPAIR SWAP UNPAIR ROT PAIR PAIR ;
+\ An arm of kind k (116 THEN, 101 ELSE): P = ( name . ( end . items ) ), and d.
+: ARM-P ( F k -- P d )
+  2DUP SUBN NIP SWAP 116 = IF SWAP F-THEN ELSE SWAP F-ELSE THEN
+  SWAP 107 SUBN GRAFT-END ROT PAIR ROT SWAP PAIR SWAP F-D NIP ;
+: ARM ( A F k -- A F d1 )
+  OVER SWAP ARM-P PAIR ROT SWAP UNPAIR ROT SWAP A-WIRES ROT UNPAIR UNPAIR PAIR -ROT SWAP ROT UNPAIR
+  FRAG STACK@ LEN SWAP UNPAIR DROP -ROT ;
+: CONT ( d1 A F -- C )
+  107 SUBN SWAP F-END SWAP F-REST NIP PAIR PAIR ROT ROT SWAP A-WIRES ROT UNPAIR UNPAIR PAIR -ROT SWAP
+  ROT UNPAIR FRAG ;
+: W-IF ( C TE -- C )
+  SWAP DRAIN ROT SWAP PAIR SWAP EMIT-BR SWAP STACK@ LEN ROT SWAP PAIR ROT TR-OF SWAP UNPAIR ROT PAIR PAIR
+  SWAP END@ SWAP NAME@ ROT PAIR ROT SWAP UNPAIR ROT PAIR PAIR SWAP UNPAIR DROP SWAP
+  116 ARM -ROT 101 ARM DROP CONT ;
+
+\ ---- Compiling everything ----
 
 : CBODY ( A e -- A )
   DUP INS-OF ROT SWAP A-WIRES ROT DUP ID-OF WNAME SWAP BODY-OF ROT SWAP RET-END SWAP FRAG UNPAIR DROP ;
@@ -570,12 +620,3 @@ DEFER CK ( K items -- K )
   ELSE DROP
   THEN ;
 : COMPILE-ALL ( defs A -- ) SWAP REV CDEFS .MAIN ;
-: RUN-MAIN ( defs A -- ) DROP S-MAIN OVER FIND DROP BODY-OF PAIR NIL SWAP PAIR 0 EVAL DROP ;
-
-\ mode = run + 2 * errors. A program with errors is refused, as the seed refuses it: the errors
-\ are printed as they are found, and no net is written and nothing is run.
-: MAIN? ( A -- A f ) TL1@ S-MAIN SWAP FIND NIP ;
-: NOMAIN ( mode defs A -- mode defs A ) MAIN? IF ELSE ." // error: no MAIN" NL ROT 2 + -ROT THEN ;
-: GO ( mode defs A -- )
-  ROT 2 /MOD IF DROP DROP DROP ELSE IF RUN-MAIN ELSE COMPILE-ALL THEN THEN ;
-: MAIN ( -- ) 0 NIL 0 0 NIL PAIR PTOP NIP NOMAIN GO ;

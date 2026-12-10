@@ -3,7 +3,8 @@
 Each rung of the ladder (LADDER.md) leaves a compiler behind. Every one is kept here, frozen,
 so the line of descent can be rerun at any time. `boot/tsk.iv` and `tsk.fs` at the top level
 are the current stage. A stage is frozen when its rung is merged (stage 1 from its merge into
-`master`); after that its copies are never edited.
+`master`); after that its copies are never edited. A change that is not a rung but changes word
+ids, and so the fixpoint, also makes a stage (stage 3).
 
 A stage directory holds:
 
@@ -16,10 +17,12 @@ A stage directory holds:
 |---|---|---|---|---|---|
 | 0 | 0 | 2c2fee2 | 152,659 bytes | `:t::w3` | A one-pass compiler written by hand; checks no stack effects |
 | 1 | 1 | branch `rung1` | 249,483 bytes | `tsk:w3` | One evaluator, two domains: the compiler and interpreter in one program; checks effects as the seed does |
+| 2 | 2, 4 | 1cf958f | 267,678 bytes | `tsk:w3` | Stage 1, with a call that hands the callee only its inputs (rung 2) and a word defined again replacing its body (rung 4, PR #19); frozen late, on 2026-12-11 |
+| 3 | none | PR #22 | 267,542 bytes | `tsk:w3` | Stage 2 in two parts, the language and the IVM target, joined by five `DEFER`red words (DESIGN.md, "Where the IVM begins"); it writes the same nets as stage 2 |
 
-Each stage keeps its own seed because the seeds differ: stage 0's names nets `:t::w3` and
-writes a net even for a program with errors; stage 1's names them `tsk:w3` and refuses such a
-program.
+Each stage keeps its own seed because seeds can differ. Stage 0's names nets `:t::w3` and writes
+a net even for a program with errors; the seed of stages 1 to 3 names them `tsk:w3` and refuses
+such a program.
 
 ## The line of descent
 
